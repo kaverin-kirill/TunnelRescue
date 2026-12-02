@@ -1,4 +1,4 @@
-TunnelRescue 1.3.1 — WireTunnels recovery fork
+TunnelRescue 1.4.0 — WireTunnels recovery fork
 
 Based on FMDigitech/WireTunnels 1.1.0 (cb03d6d), with original licenses retained.
 The official WireTunnels app and its profiles remain separate. Upstream automatic
@@ -11,6 +11,15 @@ Subsequent status, connection, and recovery operations use authenticated local I
 Settings > Monitoring controls automatic recovery for active WireGuard and
 AmneziaWG tunnels. Default checks run every 15 seconds, with a settling period
 and three failed checks. Recovery checks use only the selected tunnel.
+
+MENU BAR MULTI-HOP
+
+Enabled chains appear in the Multi-Hop section as Entry → Exit switches.
+Connect starts the entry first, then the exit. Disconnect stops the exit first,
+then the entry. An incomplete chain stays on so it can be disconnected and reset.
+Controls are disabled while either hop or the chain is busy, including operations
+started from the dashboard. Manage opens the Multi-Hop dashboard. Idle members
+remain individually available; active chain members are grouped into their chain.
 
 KILL SWITCH
 
@@ -79,3 +88,8 @@ connection was restored without user intervention. See Tests/Validation-2026-12-
 
 Install future signed builds with Scripts/install_local_build.py. It preserves
 executable permissions and keeps backups in an excluded .noindex directory.
+
+Version 1.4.0 adds the menu controls. Its Release build and chain-operation,
+menu setup/navigation, recovery lifecycle, and Disconnect tests passed. The full
+unattended IPv4 outage run above used version 1.3.1. Live chain routing was not
+changed while checking this menu update; the existing NE connection stayed up.

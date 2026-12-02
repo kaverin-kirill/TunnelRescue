@@ -55,10 +55,7 @@ struct HopChainView: View {
     }
 
     private func isBusy(_ chain: HopChain) -> Bool {
-        busyChainID == chain.id || [chain.hopTunnelID, chain.exitTunnelID].compactMap { tunnel($0) }.contains {
-            let status = tunnelManager.connectionStatus(for: $0)
-            return status == .connecting || status == .reconnecting
-        }
+        busyChainID == chain.id || tunnelManager.isHopChainBusy(chain)
     }
 
     private func chainName(_ chain: HopChain) -> String {

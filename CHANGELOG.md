@@ -2,6 +2,13 @@
 
 This file tracks work in progress toward the next release and keeps the shipped ones as technical/QA reference. It's more detailed than the public release notes in `appcast.xml` — distill the "Public release notes (draft)" section of the unreleased version into `appcast.xml` once a build is actually signed and tagged.
 
+## TunnelRescue 1.4.0 — 2026-12-02
+
+- Added menu bar switches for enabled multi-hop chains, with connected, incomplete, and busy states.
+- Added direct navigation from the menu bar to Multi-Hop management.
+- Shared operation state between the menu bar and dashboard to prevent overlapping chain/member actions.
+- Chain connect/disconnect continues to use the protected manager flow and reverse shutdown order.
+
 ## 1.1.0 — released 2026-11-16
 
 ### New features

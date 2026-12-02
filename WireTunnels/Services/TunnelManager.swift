@@ -75,12 +75,12 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
     private let shutdownCoordinator = TunnelShutdownCoordinator()
     private var pollingInProgress = false
     private var networkSettingsOperations = 0
-    private var disconnectingTunnels: Set<UUID> = []
+    @Published private var disconnectingTunnels: Set<UUID> = []
 
     /// True while a connect, a disconnect or an inventory change runs for the tunnel.
     func isTunnelBusy(_ id: UUID) -> Bool { connectingTunnels.contains(id) || disconnectingTunnels.contains(id) }
-    var connectingTunnels: Set<UUID> = []
-    private var connectingChains: Set<UUID> = []
+    @Published var connectingTunnels: Set<UUID> = []
+    @Published private var connectingChains: Set<UUID> = []
     private var statusFailureReported = false
     /// Raw managed-tunnel snapshot from the last successful `loadManagedTunnels()`
     /// call, before live runtime state (isActive/rxBytes/etc.) is merged in — used
@@ -2209,6 +2209,12 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
 
     // MARK: - Multi-hop chains
 
+    /// Includes the interval between starting the entry and starting the exit,
+    /// and operations initiated from another window or automatic recovery.
+    func isHopChainBusy(_ chain: HopChain) -> Bool {
+        connectingChains.contains(chain.id) || isTunnelBusy(chain.hopTunnelID) || isTunnelBusy(chain.exitTunnelID)
+    }
+
     /// The enabled chain `tunnelID` belongs to, as hop or exit, if any — regardless
     /// of whether the chain is currently connected. Used to route on-demand
     /// evaluation (`handleNetworkChange`) and chain-pairing exclusivity
@@ -2305,7 +2311,7 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
             if !isShuttingDown { errorMessage = connectionUnavailableReason }
             return
         }
-        guard !connectingChains.contains(chain.id) else { return }
+        guard !isHopChainBusy(chain) else { return }
         guard let hop = tunnels.first(where: { $0.id == chain.hopTunnelID }),
               let exit = tunnels.first(where: { $0.id == chain.exitTunnelID }) else {
             errorMessage = "This multi-hop chain refers to a tunnel that no longer exists."
@@ -2363,7 +2369,7 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
         recovery.cancel(chain.hopTunnelID)
         recovery.cancel(chain.exitTunnelID)
         recoveryChains.removeValue(forKey: chain.exitTunnelID)
-        guard !connectingChains.contains(chain.id) else { return false }
+        guard !isHopChainBusy(chain) else { return false }
         connectingChains.insert(chain.id)
         defer { connectingChains.remove(chain.id) }
 
