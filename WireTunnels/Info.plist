@@ -2,13 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDisplayName</key>
+	<string>TunnelRescue</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>SUEnableAutomaticChecks</key>
-	<true/>
-	<key>SUFeedURL</key>
-	<string>https://raw.githubusercontent.com/FMDigitech/WireTunnels/main/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>YFTXWuQkChzuy1Zhc2i2oJX3qunpBrIS7JZTWcZFobw=</string>
+	<false/>
 </dict>
 </plist>

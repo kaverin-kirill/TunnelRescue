@@ -18,3 +18,7 @@ playground.xcworkspace
 
 # macOS
 .DS_Store
+# Keep generated applications out of Spotlight
+build.noindex/
+__pycache__/
+*.pyc

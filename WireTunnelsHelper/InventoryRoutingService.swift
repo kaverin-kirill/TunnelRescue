@@ -26,8 +26,8 @@ final class InventoryRoutingService {
     private let expectedUID: uid_t
     private let localAddresses: () -> Set<String>
     private static let lock = NSRecursiveLock()
-    static let anchor = "com.apple/wiretunnels.inventory"
-    static let killSwitchAnchor = "com.apple/wiretunnels.killswitch"
+    static let anchor = "com.apple/tunnelrescue.inventory"
+    static let killSwitchAnchor = "com.apple/tunnelrescue.killswitch"
 
     init(file: URL, expectedUID: uid_t = 0, localAddresses: @escaping () -> Set<String> = InventoryRoutingService.interfaceAddresses, run: @escaping Run,
          resolve: @escaping (InventoryRoutingRequest) throws -> InventoryLiveInterface,

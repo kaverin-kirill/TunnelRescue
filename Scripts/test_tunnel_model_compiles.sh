@@ -48,7 +48,7 @@ guard tunnel.engine == .wireGuard else {
     fatalError("Tunnels saved before the engine field existed must run on WireGuard")
 }
 
-var managed = Tunnel(name: "Managed", configPath: "/Library/Application Support/WireTunnels/managed/configs/Managed.conf")
+var managed = Tunnel(name: "Managed", configPath: "/Library/Application Support/TunnelRescue/managed/configs/Managed.conf")
 managed.scope = .managed
 managed.managedPolicy = ManagedTunnelPolicy(usersCanConnect: true, usersCanDisconnect: false)
 let encoder = JSONEncoder()

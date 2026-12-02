@@ -56,8 +56,8 @@ if grep -q 'killSwitchArmedTunnelIDs.remove' /tmp/wiretunnels_drop_branch.$$; th
 fi
 rm -f /tmp/wiretunnels_drop_branch.$$
 
-grep -q 'killSwitchArmedTunnelIDs.removeAll()' "$MANAGER" ||
-    { echo "App launch must flush stale kill switch state before polling starts" >&2; exit 1; }
+grep -q 'killSwitchHeldEntries' "$MANAGER" ||
+    { echo "App launch must restore held protection" >&2; exit 1; }
 
 grep -q 'case killSwitchBlocking(String)' "$WARNING" ||
     { echo "TunnelWarning must have a killSwitchBlocking case" >&2; exit 1; }

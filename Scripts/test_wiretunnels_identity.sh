@@ -22,13 +22,13 @@ fail() {
 [ -f "$MIGRATION" ] || fail "AppMigration source is missing"
 [ -f "$HELPER" ] || fail "renamed helper source is missing"
 
-grep -q 'com.fmdigitech.WireTunnels' "$PROJECT" ||
+grep -q 'com.kirill.TunnelRescue' "$PROJECT" ||
     fail "project must use the WireTunnels bundle identifier"
-grep -q 'WireTunnels.app' "$PROJECT" ||
-    fail "project must produce WireTunnels.app"
-grep -q 'Window("WireTunnels", id: "dashboard")' "$APP" ||
+grep -q 'TunnelRescue.app' "$PROJECT" ||
+    fail "project must produce TunnelRescue.app"
+grep -q 'Window("TunnelRescue", id: "dashboard")' "$APP" ||
     fail "main window must use the WireTunnels product name"
-grep -q 'Application Support/WireTunnels' "$PATHS" ||
+grep -q 'Application Support/TunnelRescue' "$PATHS" ||
     fail "current application support path must use WireTunnels"
 grep -q 'legacyUserRoot' "$PATHS" ||
     fail "legacy user data path must remain available for migration"
@@ -42,9 +42,9 @@ grep -q 'copyItem' "$MIGRATION" ||
     fail "migration must copy rather than delete legacy data"
 ! grep -q 'moveItem' "$MIGRATION" ||
     fail "migration must not move or delete legacy data"
-grep -q 'com.fmdigitech.WireTunnels' "$HELPER" ||
+grep -q 'com.kirill.TunnelRescue' "$HELPER" ||
     fail "helper must validate the WireTunnels app identifier"
-grep -q 'com.fmdigitech.WireTunnels.helper' "$COMMAND_SERVICE" ||
+grep -q 'com.kirill.TunnelRescue.helper' "$COMMAND_SERVICE" ||
     fail "app must connect to the WireTunnels helper"
 grep -q '"red" : "0.4862745098"' "$ACCENT" ||
     fail "accent red component must match #7C4DFF"

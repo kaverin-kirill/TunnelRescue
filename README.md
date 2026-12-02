@@ -1,7 +1,19 @@
+# TunnelRescue
+
+A WireTunnels fork with protected automatic recovery for active WireGuard and AmneziaWG tunnels. The official app remains separately usable. Upstream automatic updates are disabled for this fork.
+
+Kill Switch stays armed during recovery, Disconnect, Quit, and relaunch. Turn it off explicitly before returning to ordinary Internet access or the official app. Docker works locally and through the VPN; Wi-Fi peers cannot access published services while protection is armed.
+
+See [setup and build instructions](TUNNELRESCUE.txt) and [local integration tests](Tests/run_local_firewall_integration.py). Put generated apps in `build.noindex/DerivedData`; install only one copy in `/Applications`.
+
+The original upstream documentation follows.
+
+---
+
 # WireTunnels
 
 <p align="center">
-  <img src="./assets/banner.png" alt="WireTunnels" />
+  <img src="./assets/banner.png" alt="TunnelRescue" />
 </p>
 
 <h3 align="center">
@@ -79,7 +91,7 @@ WireTunnels is distributed as a signed and notarized macOS `.dmg` disk image, an
 ```text
 1. Download the latest release (.dmg)
 2. Open the disk image
-3. Drag WireTunnels.app to Applications
+3. Drag TunnelRescue.app to Applications
 4. Open WireTunnels and approve the privileged helper when prompted
 5. Import or create your tunnels
 6. Connect from the menu bar
@@ -275,7 +287,7 @@ Always review imported WireGuard configuration files before connecting, especial
 **Requirements:** macOS 14 (Sonoma) or later.
 
 1. Download the latest `.dmg` from the [Releases page](https://github.com/FMDigitech/WireTunnels/releases/latest).
-2. Open the disk image and drag `WireTunnels.app` into the `Applications` folder.
+2. Open the disk image and drag `TunnelRescue.app` into the `Applications` folder.
 3. Open the app from `Applications` (shared tunnels and the helper require running it from there).
 4. Approve the privileged helper when prompted. It then installs the WireGuard tools bundled with the signed app by itself; there is no download.
 5. Import or create your WireGuard tunnel configurations.

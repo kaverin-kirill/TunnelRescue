@@ -18,7 +18,7 @@ final class HelperCommandLog {
     static let shared = HelperCommandLog()
     private let lock = NSLock()
     private var events: [HelperCommandEvent] = []
-    private let logger = Logger(subsystem: "com.fmdigitech.WireTunnels", category: "helper-command")
+    private let logger = Logger(subsystem: "com.kirill.TunnelRescue", category: "helper-command")
 
     func record(commandID: UUID, command: String, stage: String, elapsed: TimeInterval, exitCode: Int32? = nil, timedOut: Bool = false) {
         let event = HelperCommandEvent(id: UUID(), commandID: commandID, command: command, stage: stage, elapsed: elapsed, exitCode: exitCode, timedOut: timedOut)

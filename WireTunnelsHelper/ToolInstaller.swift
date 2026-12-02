@@ -52,7 +52,7 @@ final class ToolInstaller {
     private let fileManager = FileManager.default
     // Serializes installs and verifications from helper start, XPC calls and tool launches.
     private let lock = NSLock()
-    private let logger = Logger(subsystem: "com.fmdigitech.WireTunnels", category: "tool-installer")
+    private let logger = Logger(subsystem: "com.kirill.TunnelRescue", category: "tool-installer")
     // Also receives each logged message, so the helper can pass it on to the app's log.
     private let onEvent: (_ isError: Bool, _ message: String) -> Void
 
@@ -66,7 +66,7 @@ final class ToolInstaller {
     }
 
     /// `Contents/Resources/wireguard` of the app bundle the running helper was launched from:
-    /// …/WireTunnels.app/Contents/Library/LaunchDaemons/<helper executable>
+    /// …/TunnelRescue.app/Contents/Library/LaunchDaemons/<helper executable>
     static func bundledToolsDirectory(executable: URL? = Bundle.main.executableURL) throws -> URL {
         guard let executable = executable?.resolvingSymlinksInPath() else {
             throw ToolInstallError.bundleUnavailable
@@ -75,7 +75,7 @@ final class ToolInstaller {
             .deletingLastPathComponent()   // LaunchDaemons
             .deletingLastPathComponent()   // Library
             .deletingLastPathComponent()   // Contents
-            .deletingLastPathComponent()   // WireTunnels.app
+            .deletingLastPathComponent()   // TunnelRescue.app
         let expected = bundle.appendingPathComponent("Contents/Library/LaunchDaemons/\(executable.lastPathComponent)")
         guard bundle.pathExtension == "app", expected.path == executable.path else {
             throw ToolInstallError.bundleUnavailable

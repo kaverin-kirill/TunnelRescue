@@ -48,6 +48,8 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
     let networkDoctor = NetworkDoctor()
     let meshVPNs = MeshVPNManager()
     let monitor = LinkQualityMonitor()
+    let recovery = AutomaticRecovery()
+    private var recoveryChains: [UUID: HopChain] = [:]
     let devTools = DevToolsManager()
     private let configStorage: ConfigStorageService
     private let parser = WireGuardConfigParser()
@@ -69,6 +71,7 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
     /// around a system wake would otherwise trigger two concurrent stop/start
     /// cycles on the same tunnel interfaces.
     private var isRestartingActiveTunnelInterfaces = false
+    private var isPreparingRecoveryEndpoints = false
     private let shutdownCoordinator = TunnelShutdownCoordinator()
     private var pollingInProgress = false
     private var networkSettingsOperations = 0
@@ -101,6 +104,8 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
     private var runningRouting: [UUID: TunnelRouting] = [:]
     private var routeBypassedFamilies: Set<IPFamily> = []
 
+    var suppressAutomaticNetworkingForLocalTest = false
+
     // MARK: - Initialization
 
     init(commandService: WireGuardCommandService? = nil, networkMonitor: NetworkMonitorService? = nil,
@@ -118,6 +123,12 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
         self.networkProfiles = NetworkProfileManager(commandService: commandService, networkMonitor: networkMonitor)
         guard automaticallyInitialize else { return }
         monitor.attach { [weak self] in self?.tunnels.filter(\.isActive) ?? [] }
+        recovery.report = { [weak self] in self?.log.info($0) }
+        recovery.attach(snapshots: { [weak self] in self?.recoverySnapshots() ?? [] },
+                        restart: { [weak self] id, valid in
+            guard let self else { return false }
+            return await self.recoverStalledConnection(id: id, valid: valid)
+        })
         // Relay networkMonitor changes so views observing TunnelManager redraw on network state changes
         networkCancellable = self.networkMonitor.objectWillChange
             .sink { [weak self] in self?.objectWillChange.send() }
@@ -324,14 +335,20 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
             } catch { inventoryErrors[tunnel.id] = error.localizedDescription }
         }
 
-        // Flush any stale kill-switch PF state left over from a previous crash or
-        // force-quit, then immediately re-arm protection for tunnels already
-        // running (the helper's wg-quick process outlives the app, so a tunnel
-        // can still be genuinely connected across a relaunch) before polling or
-        // auto-connect starts.
-        killSwitchArmedTunnelIDs.removeAll()
-        killSwitchLastKnownEntry.removeAll()
-        await syncKillSwitchState()
+        // A crash, Quit, or intentional Disconnect must never release the guard.
+        // Restore held entries before reconciling live interfaces; never flush
+        // the anchor in between these operations.
+        do {
+            if let data = UserDefaults.standard.data(forKey: "killSwitchHeldEntries") {
+                killSwitchLastKnownEntry = try JSONDecoder().decode([UUID: KillSwitchEntry].self, from: data)
+                for id in killSwitchLastKnownEntry.keys { killSwitchLastKnownEntry[id]?.allowInterface = false }
+                killSwitchArmedTunnelIDs = Set(killSwitchLastKnownEntry.keys)
+            }
+        } catch {
+            errorMessage = "Saved kill switch protection could not be read. Existing firewall protection has been retained."
+            return
+        }
+        if !killSwitchArmedTunnelIDs.isEmpty { await syncKillSwitchState() }
         await syncSplitDNSState()
         for tunnel in tunnels where tunnel.isActive && tunnel.isKillSwitchEnabled {
             await armKillSwitch(for: tunnel)
@@ -344,7 +361,7 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
         isLoading = false
         setupStatus = nil
         isInitialized = true
-        await handleNetworkChange()
+        if !suppressAutomaticNetworkingForLocalTest { await handleNetworkChange() }
     }
 
     func redetectEnvironment() async {
@@ -554,6 +571,10 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
     ///   of the real one, leaving a VPN-looking DNS entry behind after the exit
     ///   disconnects (the hop is still up at that point).
     func connectTunnel(_ tunnel: Tunnel, isAutoConnect: Bool = false, suppressSystemDNS: Bool = false) async {
+        if !isAutoConnect {
+            recovery.cancel(tunnel.id)
+            recoveryChains = recoveryChains.filter { $0.value.hopTunnelID != tunnel.id && $0.value.exitTunnelID != tunnel.id }
+        }
         guard let index = tunnels.firstIndex(where: { $0.id == tunnel.id }) else { return }
         let liveTunnel = tunnels[index]
         if let chain = activeOrBusyChain(containing: liveTunnel.id), !connectingChains.contains(chain.id) {
@@ -684,6 +705,7 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
 
     @discardableResult
     func disconnectTunnel(_ tunnel: Tunnel, isAutoDisconnect: Bool = false) async -> Bool {
+        recovery.cancel(tunnel.id)
         guard let index = tunnels.firstIndex(where: { $0.id == tunnel.id }) else { return false }
         let liveTunnel = tunnels[index]
         if let chain = activeOrBusyChain(containing: liveTunnel.id), !connectingChains.contains(chain.id) {
@@ -708,6 +730,16 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
                liveTunnel.managedPolicy?.usersCanDisconnect == false {
                 throw CommandError.managedTunnelFailed("Users are not allowed to disconnect this managed tunnel")
             }
+            if liveTunnel.isKillSwitchEnabled || killSwitchArmedTunnelIDs.contains(liveTunnel.id) {
+                guard var held = killSwitchLastKnownEntry[liveTunnel.id] else {
+                    throw CommandError.killSwitchFailed("Cannot verify protection before disconnecting")
+                }
+                held.allowInterface = false
+                killSwitchLastKnownEntry[liveTunnel.id] = held
+                guard await syncKillSwitchState() else {
+                    throw CommandError.killSwitchFailed("Protection could not be confirmed; tunnel was left running")
+                }
+            }
             try await commandService.stopTunnel(configPath: configPath)
             try await finalizeStoppedTunnel(liveTunnel)
             await checkIPFamilyRoutes()
@@ -727,8 +759,12 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
 
     /// Completes an intentional stop, including one made during a network restart.
     private func finalizeStoppedTunnel(_ liveTunnel: Tunnel) async throws {
+        // Disconnect keeps protection armed. Only the Kill Switch toggle releases it.
         if killSwitchArmedTunnelIDs.contains(liveTunnel.id) {
-            await disarmKillSwitch(for: liveTunnel)
+            killSwitchLastKnownEntry[liveTunnel.id]?.allowInterface = false
+            guard await syncKillSwitchState() else {
+                throw CommandError.killSwitchFailed("Disconnected, but protection could not be verified")
+            }
         }
         if !liveTunnel.excludedRoutes.isEmpty {
             try? await commandService.syncRoutes(ownerId: liveTunnel.id, entries: [])
@@ -825,6 +861,10 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
               liveTunnel.scope == .personal else { return }
         guard !liveTunnel.isActive else {
             throw CommandError.managedTunnelFailed("Disconnect this tunnel before making it shared")
+        }
+        guard !killSwitchArmedTunnelIDs.contains(liveTunnel.id) else {
+            errorMessage = "Turn off Kill Switch for \(liveTunnel.name) before deleting it."
+            return
         }
         guard liveTunnel.inventoryCommand == nil else {
             throw InventoryError.operation("Disable the personal inventory command before making this tunnel shared")
@@ -971,6 +1011,10 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
 
     func deleteManagedTunnel(_ tunnel: Tunnel) async {
         guard tunnel.scope == .managed else { return }
+        guard !killSwitchArmedTunnelIDs.contains(tunnel.id) else {
+            errorMessage = "Turn off Kill Switch before deleting this tunnel."
+            return
+        }
         do {
             try await commandService.deleteManagedTunnel(id: tunnel.id)
             tunnels.removeAll { $0.id == tunnel.id }
@@ -1214,6 +1258,7 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
                 tick += 1
                 if tick % managedRefreshEveryNTicks == 0 {
                     await self.loadManagedTunnels()
+                    if !self.killSwitchArmedTunnelIDs.isEmpty { await self.syncKillSwitchState() }
                 }
                 if self.hasActiveTunnels && tick % endpointRecheckEveryNTicks == 0 {
                     await self.checkEndpointReResolution()
@@ -1418,20 +1463,49 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
     /// A literal-IP endpoint always re-resolves to itself, so static-IP tunnels
     /// never trigger a restart here.
     private func checkEndpointReResolution() async {
-        guard !isShuttingDown, !isLoading, !needsSetup else { return }
+        guard !isShuttingDown, !isLoading, !needsSetup, !isRestartingActiveTunnelInterfaces,
+              !isPreparingRecoveryEndpoints, connectingTunnels.isEmpty, disconnectingTunnels.isEmpty else { return }
+        isPreparingRecoveryEndpoints = true
+        defer { isPreparingRecoveryEndpoints = false }
 
         var changedTunnelIDs: Set<UUID> = []
         for tunnel in tunnels where tunnel.isActive {
             guard let liveEndpoint = tunnel.endpoint,
                   let liveHost = Self.parseEndpoint(liveEndpoint)?.host else { continue }
-            let configPath = tunnel.runtimeConfigPath ?? tunnel.configPath
-            guard let configuredEndpoint = (try? parser.parse(contentsOf: URL(fileURLWithPath: configPath)))?.endpoint,
+            // Recovery freezes only the runtime copy. Read the original hostname
+            // so DDNS updates continue to work after a protected restart.
+            let configuredEndpoint = tunnel.scope == .managed
+                ? lastLoadedManagedTunnels.first(where: { $0.id == tunnel.id })?.endpoint
+                : (try? parser.parse(contentsOf: URL(fileURLWithPath: tunnel.configPath)))?.endpoint
+            guard let configuredEndpoint,
                   let configuredHost = Self.parseEndpoint(configuredEndpoint)?.host else { continue }
             let resolved = await Task.detached {
                 Self.resolveIPLiteral(configuredHost)
             }.value
             guard let freshlyResolved = resolved else { continue }
             if freshlyResolved != liveHost {
+                do {
+                    if tunnel.scope == .managed {
+                        _ = try await commandService.stageManagedConfig(id: tunnel.id)
+                    } else if let key = tunnel.publicKey, let endpoint = Self.parseEndpoint(configuredEndpoint) {
+                        let source = !tunnel.effectiveSplitDNSDomains.isEmpty || activeOrBusyChain(containing: tunnel.id)?.hopTunnelID == tunnel.id
+                            ? try Self.writeConfigWithoutDNS(from: tunnel.configPath) : URL(fileURLWithPath: tunnel.configPath)
+                        defer { if source.path != tunnel.configPath { try? FileManager.default.removeItem(at: source) } }
+                        let text = try String(contentsOf: source, encoding: .utf8)
+                        let host = freshlyResolved.contains(":") ? "[\(freshlyResolved)]" : freshlyResolved
+                        let frozen = RecoveryEndpointConfig.replacing(in: text, endpoints: [key: "\(host):\(endpoint.port)"])
+                        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+                        defer { try? FileManager.default.removeItem(at: directory) }
+                        let temporary = directory.appendingPathComponent("recovery.conf")
+                        try frozen.write(to: temporary, atomically: true, encoding: .utf8)
+                        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: temporary.path)
+                        try await commandService.copyConfig(from: temporary.path, to: tunnel.runtimeConfigPath ?? tunnel.configPath, engine: tunnel.engine)
+                    } else { continue }
+                } catch {
+                    log.error("Unable to prepare changed endpoint for \(tunnel.name): \(error.localizedDescription)")
+                    continue
+                }
                 log.info("Endpoint for \(tunnel.name) changed: \(liveHost) -> \(freshlyResolved) (host: \(configuredHost))")
                 changedTunnelIDs.insert(tunnel.id)
             }
@@ -1439,6 +1513,7 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
 
         guard !changedTunnelIDs.isEmpty else { return }
         log.info("DDNS/endpoint address changed for \(changedTunnelIDs.count) tunnel(s); restarting")
+        isPreparingRecoveryEndpoints = false
         await restartActiveTunnelInterfaces(onlyTunnelIDs: changedTunnelIDs)
     }
 
@@ -1718,24 +1793,41 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
             endpointHost: parsed.host,
             endpointPort: parsed.port
         )
+        killSwitchLastKnownEntry[tunnel.id]?.listenPort = statusMonitor.statusMap[interfaceName]?.listenPort
+        if let chain = activeOrBusyChain(containing: tunnel.id), chain.exitTunnelID == tunnel.id {
+            killSwitchLastKnownEntry[tunnel.id]?.transportInterfaceName = tunnels.first { $0.id == chain.hopTunnelID }?.interfaceName
+        }
         killSwitchArmedTunnelIDs.insert(tunnel.id)
-        await syncKillSwitchState()
-        log.info("Kill switch armed for \(tunnel.name)")
+        if await syncKillSwitchState() {
+            log.info("Kill switch armed for \(tunnel.name)")
+        }
+    }
+
+    private func persistKillSwitchGuard() {
+        if let data = try? JSONEncoder().encode(killSwitchLastKnownEntry) {
+            UserDefaults.standard.set(data, forKey: "killSwitchHeldEntries")
+        }
     }
 
     private func disarmKillSwitch(for tunnel: Tunnel) async {
         guard killSwitchArmedTunnelIDs.remove(tunnel.id) != nil else { return }
-        killSwitchLastKnownEntry.removeValue(forKey: tunnel.id)
-        await syncKillSwitchState()
-        log.info("Kill switch disarmed for \(tunnel.name)")
+        let saved = killSwitchLastKnownEntry.removeValue(forKey: tunnel.id)
+        if await syncKillSwitchState() {
+            log.info("Kill switch disarmed for \(tunnel.name)")
+        } else {
+            killSwitchArmedTunnelIDs.insert(tunnel.id)
+            killSwitchLastKnownEntry[tunnel.id] = saved
+            persistKillSwitchGuard()
+        }
     }
 
     /// Rebuilds the full kill-switch ruleset from every currently-armed tunnel's
     /// last-known interface/endpoint and pushes it to the helper in one call.
     /// Safe to call after every relevant event — the helper replaces the whole
     /// anchor's contents each time, so this is idempotent.
-    private func syncKillSwitchState() async {
-        guard !isShuttingDown else { return }
+    @discardableResult
+    private func syncKillSwitchState() async -> Bool {
+        persistKillSwitchGuard()
         networkSettingsOperations += 1
         defer { networkSettingsOperations -= 1 }
         let entries = killSwitchArmedTunnelIDs.compactMap { killSwitchLastKnownEntry[$0] }
@@ -1744,11 +1836,230 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
         } catch {
             log.error("Failed to sync kill switch rules: \(error.localizedDescription)")
             errorMessage = "Kill switch could not be updated: \(error.localizedDescription)"
+            updateWarnings()
+            return false
         }
         updateWarnings()
+        return true
     }
 
     // MARK: - Split DNS
+
+    // MARK: - Automatic recovery
+
+    /// Explicit local diagnostic mode: the controller and restoration watchdog
+    /// run on this Mac, so losing Internet never prevents the next test step.
+    func runLocalFirewallTest(phase: String, tunnelName: String, directory: URL) async {
+        let test = LocalFirewallTest(directory: directory)
+        suppressAutomaticNetworkingForLocalTest = true
+        await initialize()
+        do {
+            guard ["disconnect", "reconnect", "restore"].contains(phase),
+                  let tunnel = tunnels.first(where: { $0.name == tunnelName }),
+                  tunnel.isKillSwitchEnabled, !needsSetup else { throw LocalFirewallTest.Failure.invalidSetup }
+            if phase == "restore" {
+                if !tunnel.isActive { await connectTunnel(tunnel) }
+                guard let live = tunnels.first(where: { $0.id == tunnel.id }), live.isActive else { throw LocalFirewallTest.Failure.recoveryFailed }
+                try await test.expectInternet(available: true, interface: live.interfaceName)
+                try test.record("restored")
+                exit(0)
+            } else if phase == "disconnect" {
+                guard tunnel.isActive else { throw LocalFirewallTest.Failure.invalidSetup }
+                try await test.expectInternet(available: true, interface: tunnel.interfaceName)
+                let suite = "TunnelRescue.LocalTest." + UUID().uuidString
+                let defaults = UserDefaults(suiteName: suite)!
+                defer { defaults.removePersistentDomain(forName: suite) }
+                let actor = AutomaticRecovery(defaults: defaults, schedulesAutomatically: false)
+                var clock = ProcessInfo.processInfo.systemUptime
+                var restarted = false
+                actor.clock = { clock }
+                actor.attach(snapshots: { [weak self] in self?.recoverySnapshots() ?? [] }, restart: { [weak self] id, valid in
+                    guard let self else { return false }
+                    restarted = await self.recoverStalledConnection(id: id, valid: valid)
+                    return restarted
+                })
+                // Establish a healthy baseline, then advance only the test clock.
+                // Actual probes, threshold logic, helper and restart are unchanged.
+                await actor.pass()
+                // Use the existing authenticated helper to hold the interface
+                // closed. This simulates a silent data stall without needing a
+                // root shell, Internet control channel, or new helper privileges.
+                guard killSwitchLastKnownEntry[tunnel.id] != nil else { throw LocalFirewallTest.Failure.invalidSetup }
+                killSwitchLastKnownEntry[tunnel.id]?.allowInterface = false
+                let livePort = killSwitchLastKnownEntry[tunnel.id]?.listenPort
+                killSwitchLastKnownEntry[tunnel.id]?.listenPort = livePort == 65535 ? 65534 : 65535
+                guard await syncKillSwitchState() else { throw LocalFirewallTest.Failure.invalidSetup }
+                try test.record("fault_injected")
+                clock += 31
+                for _ in 0..<6 {
+                    await actor.pass(); clock += 15
+                    try test.record("recovery_check", message: actor.status[tunnel.id] ?? "No recovery state")
+                    if restarted { break }
+                }
+                actor.stop()
+                guard restarted else { throw LocalFirewallTest.Failure.recoveryFailed }
+                try await test.expectInternet(available: true, interface: tunnels.first { $0.id == tunnel.id }?.interfaceName)
+                try test.record("automatic_recovery_passed")
+                guard let live = tunnels.first(where: { $0.id == tunnel.id }), await disconnectTunnel(live) else { throw LocalFirewallTest.Failure.disconnectFailed }
+                try test.record("disconnected")
+                try await test.expectInternet(available: false, interface: nil)
+                guard await prepareForQuit() else { throw LocalFirewallTest.Failure.quitFailed }
+                try test.record("quit_protected")
+                exit(0)
+            } else {
+                guard !tunnel.isActive, killSwitchArmedTunnelIDs.contains(tunnel.id) else { throw LocalFirewallTest.Failure.journalFailed }
+                try await test.expectInternet(available: false, interface: nil)
+                try test.record("relaunch_protected")
+                await connectTunnel(tunnel)
+                guard let live = tunnels.first(where: { $0.id == tunnel.id }), live.isActive else { throw LocalFirewallTest.Failure.recoveryFailed }
+                try await test.expectInternet(available: true, interface: live.interfaceName)
+                try test.record("complete")
+            }
+        } catch {
+            try? test.record("failed", message: error.localizedDescription)
+        }
+    }
+
+    private func recoverySnapshots() -> [RecoverySnapshot] {
+        let activeChains = hopChains.filter { chain in
+            (tunnels.first { $0.id == chain.hopTunnelID }?.isActive == true &&
+             tunnels.first { $0.id == chain.exitTunnelID }?.isActive == true) || recoveryChains[chain.exitTunnelID] != nil
+        }
+        let hops = Set(activeChains.map(\.hopTunnelID))
+        return tunnels.filter { !hops.contains($0.id) }.map { tunnel in
+            let chain = activeChains.first { $0.exitTunnelID == tunnel.id }
+            let members: Set<UUID> = chain.map { [$0.hopTunnelID, $0.exitTunnelID] } ?? [tunnel.id]
+            return RecoverySnapshot(id: tunnel.id, name: tunnel.name, members: members,
+                active: tunnel.isActive, busy: isLoading || !isInitialized || isShuttingDown ||
+                    isRestartingActiveTunnelInterfaces || isPreparingRecoveryEndpoints || members.contains(where: isTunnelBusy),
+                interface: tunnel.interfaceName, received: tunnel.rxBytes, addresses: tunnel.address ?? [],
+                allowed: tunnel.allowedIPs + tunnel.inventoryAllowedIPs, excluded: tunnel.excludedRoutes, dns: tunnel.dns)
+        }
+    }
+
+    /// A restart is deliberately separate from an intentional Disconnect: no
+    /// finalizeStoppedTunnel/disarm call is permitted anywhere in this path.
+    private func recoverStalledConnection(id: UUID, valid: @escaping @MainActor () -> Bool) async -> Bool {
+        guard valid(), canConnectTunnels, !isShuttingDown, !isRestartingActiveTunnelInterfaces, !isPreparingRecoveryEndpoints else { return false }
+        let chain = recoveryChains[id] ?? activeOrBusyChain(containing: id)
+        let ids = chain.map { [$0.hopTunnelID, $0.exitTunnelID] } ?? [id]
+        guard ids.allSatisfy({ !isTunnelBusy($0) }),
+              ids.allSatisfy({ target in
+                  guard let tunnel = tunnels.first(where: { $0.id == target }) else { return false }
+                  return tunnel.scope != .managed || currentUserIsAdministrator ||
+                      (tunnel.managedPolicy?.usersCanConnect != false && tunnel.managedPolicy?.usersCanDisconnect != false)
+              }) else { return false }
+        if let chain { recoveryChains[id] = chain; connectingChains.insert(chain.id) }
+        isRestartingActiveTunnelInterfaces = true
+        connectingTunnels.formUnion(ids)
+        defer {
+            isRestartingActiveTunnelInterfaces = false
+            connectingTunnels.subtract(ids)
+            if let chain { connectingChains.remove(chain.id) }
+        }
+        let paths = Dictionary(uniqueKeysWithValues: ids.compactMap { target -> (UUID, String)? in
+            guard let tunnel = tunnels.first(where: { $0.id == target }) else { return nil }
+            return (target, tunnel.runtimeConfigPath ?? tunnel.configPath)
+        })
+        func guardEntries(allow id: UUID? = nil) throws {
+            for target in ids {
+                guard let tunnel = tunnels.first(where: { $0.id == target }) else { throw CancellationError() }
+                var entry: KillSwitchEntry
+                if let interface = tunnel.interfaceName, let endpoint = tunnel.endpoint,
+                   let peer = Self.parseEndpoint(endpoint) {
+                    entry = KillSwitchEntry(interfaceName: interface, endpointHost: peer.host, endpointPort: peer.port)
+                    entry.listenPort = statusMonitor.statusMap[interface]?.listenPort ?? killSwitchLastKnownEntry[target]?.listenPort
+                } else if let saved = killSwitchLastKnownEntry[target] { entry = saved }
+                else { throw CommandError.tunnelStartFailed("Cannot establish a fail-closed recovery guard") }
+                entry.allowInterface = target == id
+                guard let listenPort = entry.listenPort, (1...65535).contains(listenPort) else {
+                    throw CommandError.tunnelStartFailed("Cannot verify the tunnel's transport port")
+                }
+                if let chain, target == chain.exitTunnelID {
+                    guard let hopInterface = tunnels.first(where: { $0.id == chain.hopTunnelID })?.interfaceName
+                            ?? killSwitchLastKnownEntry[chain.hopTunnelID]?.interfaceName else {
+                        throw CommandError.tunnelStartFailed("Cannot protect the multi-hop transport")
+                    }
+                    entry.transportInterfaceName = hopInterface
+                }
+                killSwitchLastKnownEntry[target] = entry
+                killSwitchArmedTunnelIDs.insert(target)
+            }
+        }
+        func pushGuard() async throws {
+            persistKillSwitchGuard()
+            try await commandService.syncKillSwitch(entries: killSwitchArmedTunnelIDs.compactMap { killSwitchLastKnownEntry[$0] })
+        }
+        do {
+            // A failed firewall operation must abort before stopping any tunnel.
+            try guardEntries()
+            try await pushGuard()
+            guard valid(), !isShuttingDown else { throw CancellationError() }
+            guard await refreshStatus(reportError: false) else {
+                throw CommandError.tunnelStartFailed("Cannot confirm the live interface state")
+            }
+            // Freeze live numeric peer endpoints in the helper-owned runtime
+            // copy before stopping. Hostname resolution must not need a plaintext
+            // DNS exception while the kill switch is holding traffic closed.
+            for target in ids where tunnels.first(where: { $0.id == target })?.isActive == true {
+                if let path = paths[target] { try await commandService.prepareTunnelRecovery(configPath: path) }
+            }
+            for target in ids.reversed() {
+                guard valid(), !isShuttingDown else { throw CancellationError() }
+                if tunnels.first(where: { $0.id == target })?.isActive == true, let path = paths[target] {
+                    try await commandService.stopTunnel(configPath: path)
+                }
+            }
+            if let chain { try await commandService.syncRoutes(ownerId: chain.id, entries: []) }
+            for target in ids {
+                guard valid(), !isShuttingDown, let path = paths[target] else { throw CancellationError() }
+                if let chain, target == chain.exitTunnelID {
+                    guard let hop = tunnels.first(where: { $0.id == chain.hopTunnelID }), let hopInterface = hop.interfaceName,
+                          let exit = tunnels.first(where: { $0.id == target }),
+                          let route = await exitRouteEntry(exitTunnel: exit, hopInterfaceName: hopInterface) else {
+                        throw CommandError.tunnelStartFailed("Cannot restore the protected chain route")
+                    }
+                    try await commandService.syncRoutes(ownerId: chain.id, entries: [route])
+                }
+                try await commandService.startTunnel(configPath: path)
+                guard await refreshStatus(reportError: false),
+                      tunnels.first(where: { $0.id == target })?.isActive == true else {
+                    throw CommandError.tunnelStartFailed("Restarted interface could not be verified")
+                }
+                guard valid(), !isShuttingDown else { throw CancellationError() }
+                // Permit the new interface only after it has been matched to its
+                // real runtime config. The endpoint stays reachable throughout.
+                try guardEntries(allow: target)
+                if let chain, target == chain.exitTunnelID,
+                   var hopEntry = killSwitchLastKnownEntry[chain.hopTunnelID] {
+                    hopEntry.allowInterface = true
+                    killSwitchLastKnownEntry[chain.hopTunnelID] = hopEntry
+                }
+                try await pushGuard()
+            }
+            await syncSplitDNSState()
+            for target in ids {
+                if let tunnel = tunnels.first(where: { $0.id == target }), !tunnel.excludedRoutes.isEmpty {
+                    await syncExcludedRoutes(for: tunnel)
+                }
+            }
+            log.info("Automatic recovery: interface restarted; waiting for a protected probe to confirm health")
+            return true
+        } catch {
+            // Keep endpoints, but remove interface allowances on failure. A
+            // recreated/reused utun must not inherit a previous permission.
+            for target in ids {
+                if var entry = killSwitchLastKnownEntry[target] {
+                    entry.allowInterface = false
+                    killSwitchLastKnownEntry[target] = entry
+                }
+            }
+            try? await pushGuard()
+            _ = await refreshStatus(reportError: false)
+            log.error("Automatic recovery aborted without releasing its guard; check firewall status: \(error.localizedDescription)")
+            return false
+        }
+    }
 
     /// Lowercases and strips wildcard/leading-dot decoration; nil when not a valid domain.
     nonisolated static func normalizedSplitDNSDomain(_ raw: String) -> String? {
@@ -2049,6 +2360,9 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
     /// to a route that's already gone.
     @discardableResult
     func disconnectHopChain(_ chain: HopChain) async -> Bool {
+        recovery.cancel(chain.hopTunnelID)
+        recovery.cancel(chain.exitTunnelID)
+        recoveryChains.removeValue(forKey: chain.exitTunnelID)
         guard !connectingChains.contains(chain.id) else { return false }
         connectingChains.insert(chain.id)
         defer { connectingChains.remove(chain.id) }
@@ -2368,6 +2682,7 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
 
     func beginShutdown() {
         isShuttingDown = true
+        recovery.stop()
         stopPolling()
         networkChangeScheduler.cancel()
         devTools.stopAll()
@@ -2381,6 +2696,7 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
 
     func cancelShutdown() async {
         isShuttingDown = false
+        recovery.apply(recovery.settings)
         // A partial shutdown may have stopped profiles while policy sync was suspended.
         // Reconcile their rules before resuming automation. Keep their manual suppression.
         if environment.helperInstalled {
@@ -2433,9 +2749,8 @@ final class TunnelManager: ObservableObject, TunnelShutdownClient {
     func restoreNetworkSettingsForShutdown() async -> Bool {
         guard environment.helperInstalled else { return !hasActiveTunnels }
         do {
-            try await commandService.syncKillSwitch(entries: [])
-            killSwitchArmedTunnelIDs.removeAll()
-            killSwitchLastKnownEntry.removeAll()
+            persistKillSwitchGuard()
+            try await commandService.syncKillSwitch(entries: killSwitchArmedTunnelIDs.compactMap { killSwitchLastKnownEntry[$0] })
             try await commandService.syncSplitDNS(entries: [])
             lastSyncedSplitDNS = []
             for ownerID in Set(tunnels.map(\.id) + hopChains.map(\.id)) {

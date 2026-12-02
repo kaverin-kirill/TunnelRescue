@@ -35,6 +35,8 @@ struct SettingsView: View {
 
                 // MARK: Monitoring
                 SettingsSection(title: "Monitoring", systemImage: "waveform.path.ecg") {
+                    RecoverySettingsView(recovery: tunnelManager.recovery, tunnels: tunnelManager.tunnels)
+                    Divider()
                     MonitoringSettingsView()
                 }
 
@@ -323,6 +325,8 @@ struct SettingsView: View {
 
                 // MARK: Updates
                 SettingsSection(title: "Updates", systemImage: "arrow.triangle.2.circlepath") {
+                    Text("TunnelRescue is a local WireTunnels fork with automatic recovery. Official automatic updates are disabled so they cannot replace this build.")
+                        .font(.callout).foregroundStyle(.secondary)
                     Toggle(isOn: Binding(
                         get: { updaterService.automaticallyChecksForUpdates },
                         set: { updaterService.setAutomaticallyChecksForUpdates($0) }
@@ -403,7 +407,7 @@ struct SettingsView: View {
                             .accessibilityLabel("FMDigitech logo")
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("WireTunnels")
+                            Text("TunnelRescue")
                                 .font(.body.weight(.semibold))
 
                             Text(appVersionDescription)

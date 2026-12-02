@@ -10,7 +10,7 @@ if grep -q 'INFOPLIST_KEY_LSUIElement = YES;' "$PROJECT"; then
     exit 1
 fi
 
-grep -q 'Window("WireTunnels", id: "dashboard")' "$APP" ||
+grep -q 'Window("TunnelRescue", id: "dashboard")' "$APP" ||
     { echo "The Dock must reopen the singleton Dashboard window" >&2; exit 1; }
 
 echo "Dock application behavior checks passed"

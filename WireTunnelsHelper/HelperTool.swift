@@ -4,14 +4,14 @@ import Foundation
 import Security
 
 private let helperVersionNumber = "1.1.0"
-private let helperProtocolRevisionValue = "ethernet-subnets-v1-helper-tools-profile-dns-awg-engine-marker-proxy-flush"
-private let applicationIdentifier = "com.fmdigitech.WireTunnels"
-private let applicationTeamIdentifier = "48W4Z4X56T"
+private let helperProtocolRevisionValue = "tunnelrescue-firewall-v2"
+private let applicationIdentifier = "com.kirill.TunnelRescue"
+private let applicationTeamIdentifier = "4XZR6R6692"
 private let clientCodeRequirement = """
 anchor apple generic and identifier "\(applicationIdentifier)" and \
 certificate leaf[subject.OU] = "\(applicationTeamIdentifier)"
 """
-private let systemRoot = URL(fileURLWithPath: "/Library/Application Support/WireTunnels")
+private let systemRoot = URL(fileURLWithPath: "/Library/Application Support/TunnelRescue")
 private let systemBinDir = systemRoot.appendingPathComponent("bin", isDirectory: true)
 private let runtimeConfigDir = systemRoot.appendingPathComponent("runtime", isDirectory: true)
 private let managedRoot = systemRoot.appendingPathComponent("managed", isDirectory: true)
@@ -20,7 +20,7 @@ private let managedMetadataDir = managedRoot.appendingPathComponent("metadata", 
 private let managedMetadataFile = managedMetadataDir.appendingPathComponent("tunnels.json", isDirectory: false)
 private let managedConnectedUsersFile = managedMetadataDir.appendingPathComponent("connected-users.json", isDirectory: false)
 private let systemSettingsFile = managedMetadataDir.appendingPathComponent("settings.json", isDirectory: false)
-private let legacySystemRoot = URL(fileURLWithPath: "/Library/Application Support/WireguardTunnels")
+private let legacySystemRoot = URL(fileURLWithPath: "/Library/Application Support/TunnelRescueLegacy")
 private let legacyRuntimeConfigDirs = [
     legacySystemRoot.appendingPathComponent("runtime", isDirectory: true),
     legacySystemRoot.appendingPathComponent("wireguard", isDirectory: true)
@@ -420,7 +420,7 @@ final class HelperTool: NSObject, NSXPCListenerDelegate {
     private var inventoryMonitor: InventoryInterfaceMonitor?
 
     override init() {
-        listener = NSXPCListener(machServiceName: "com.fmdigitech.WireTunnels.helper")
+        listener = NSXPCListener(machServiceName: "com.kirill.TunnelRescue.helper")
         super.init()
         listener.delegate = self
     }
@@ -565,7 +565,7 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
             guard Self.isValidIPLiteral(literal) else { throw InventoryError.staleOperation }
             return InventoryLiveInterface(name: interface, endpointHost: literal, endpointPort: port)
         }
-        let alias = URL(fileURLWithPath: "/var/run/wireguard").appendingPathComponent(
+        let alias = URL(fileURLWithPath: "/var/run/tunnelrescue-wg").appendingPathComponent(
             config.deletingPathExtension().lastPathComponent + ".name")
         if !fileManager.fileExists(atPath: alias.path), let endpoint = metadata.endpoint {
             return try transport(endpoint, interface: "")
@@ -662,6 +662,43 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
         }
     }
 
+    func prepareTunnelRecovery(named name: String, reply: @escaping (Bool, String?) -> Void) {
+        guard let config = validatedRuntimeConfig(named: name, allowLegacy: false) else {
+            reply(false, "Invalid runtime configuration"); return
+        }
+        if let denial = runtimeAccessDenial(for: config, action: .connect)
+            ?? runtimeAccessDenial(for: config, action: .disconnect) {
+            reply(false, denial); return
+        }
+        do {
+            let paths = try RuntimeConfigLocator.configPaths(inAll: RuntimeEngine.runtimeDirectories,
+                resolveConfig: { self.validatedRuntimeConfig(named: $0, allowLegacy: false) })
+            guard let interface = paths.first(where: { $0.value == config.path })?.key,
+                  let engine = RuntimeEngine.engine(runningAlias: config.deletingPathExtension().lastPathComponent) else {
+                reply(false, "Live tunnel could not be matched before recovery"); return
+            }
+            let result = runCommand(executable: systemBinDir.appendingPathComponent(engine.showTool),
+                                    arguments: ["show", interface, "endpoints"])
+            guard result.exitCode == 0 else { reply(false, "Unable to capture live recovery endpoints"); return }
+            var endpoints: [String: String] = [:]
+            for row in result.stdout.split(separator: "\n") {
+                let fields = row.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+                guard fields.count == 2 else { continue }
+                let endpoint = fields[1]
+                guard let colon = endpoint.lastIndex(of: ":"),
+                      let port = Int(endpoint[endpoint.index(after: colon)...]), (1...65535).contains(port) else { continue }
+                let host = String(endpoint[..<colon]).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+                guard Self.isValidIPLiteral(host) else { continue }
+                endpoints[fields[0]] = endpoint
+            }
+            let text = try String(contentsOf: config, encoding: .utf8)
+            let frozen = RecoveryEndpointConfig.replacing(in: text, endpoints: endpoints)
+            try validateConfigContents(Data(frozen.utf8))
+            try writeRuntimeConfig(Data(frozen.utf8), to: config)
+            reply(true, nil)
+        } catch { reply(false, "Unable to prepare protected recovery endpoints") }
+    }
+
     func stopTunnel(named name: String, reply: @escaping (Bool, String?) -> Void) {
         guard let configURL = validatedRuntimeConfig(named: name, allowLegacy: true) else {
             reply(false, "Invalid or missing tunnel configuration")
@@ -756,7 +793,7 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
     }
 
     private static let resolverDirectory = "/etc/resolver"
-    private static let resolverMarkerPrefix = "# Managed by WireTunnels"
+    private static let resolverMarkerPrefix = "# Managed by TunnelRescue"
 
     static func isValidResolverDomain(_ value: String) -> Bool {
         guard (1...253).contains(value.utf8.count),
@@ -824,13 +861,17 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
     }
 
     private static let killSwitchAnchor = InventoryRoutingService.killSwitchAnchor
-    private static let legacyKillSwitchAnchor = "com.fmdigitech.wiretunnels.killswitch"
+    private static let killSwitchLock = NSLock()
+    private static var installedKillSwitchRules: String?
+    private static var installedKillSwitchReadback: String?
 
     /// Loads (or, for an empty list, flushes) PF pass-through rules for the given
     /// tunnel interfaces/endpoints into a single dedicated anchor. Never disables
     /// PF globally or touches any anchor but our own — PF is a shared system
     /// resource other software may also rely on.
     func syncKillSwitch(entries: Data, reply: @escaping (Bool, String?) -> Void) {
+        Self.killSwitchLock.lock()
+        defer { Self.killSwitchLock.unlock() }
         let decoded: [KillSwitchEntry]
         do {
             decoded = try JSONDecoder().decode([KillSwitchEntry].self, from: entries)
@@ -854,12 +895,21 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
             }
         }
 
+        guard decoded.allSatisfy({ $0.transportInterfaceName.map(Self.isValidInterfaceName) ?? true }) else {
+            reply(false, "Invalid kill switch transport interface")
+            return
+        }
+        guard decoded.allSatisfy({ $0.listenPort.map { (1...65535).contains($0) } ?? true }) else {
+            reply(false, "Invalid kill switch source port")
+            return
+        }
         let pfctl = URL(fileURLWithPath: "/sbin/pfctl")
 
         guard !decoded.isEmpty else {
             let result = runCommand(executable: pfctl, arguments: ["-a", Self.killSwitchAnchor, "-F", "all"])
-            let legacy = runCommand(executable: pfctl, arguments: ["-a", Self.legacyKillSwitchAnchor, "-F", "all"])
-            if result.exitCode == 0 && legacy.exitCode == 0 {
+            Self.installedKillSwitchRules = nil
+            Self.installedKillSwitchReadback = nil
+            if result.exitCode == 0 {
                 reply(true, nil)
             } else {
                 reply(false, "Unable to clear kill switch rules")
@@ -867,7 +917,20 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
             return
         }
 
-        let rulesText = KillSwitchEntry.rules(for: decoded)
+        let topology = runCommand(executable: URL(fileURLWithPath: "/sbin/ifconfig"), arguments: ["-a"])
+        guard topology.exitCode == 0 else {
+            reply(false, "Unable to inspect local network interfaces")
+            return
+        }
+        let rulesText = KillSwitchEntry.rules(for: decoded, localRules: KillSwitchLocalNetwork.rules(ifconfig: topology.stdout, allowLAN: false))
+        let current = runCommand(executable: pfctl, arguments: ["-a", Self.killSwitchAnchor, "-sr"])
+        let status = runCommand(executable: pfctl, arguments: ["-si"])
+        if rulesText == Self.installedKillSwitchRules,
+           current.exitCode == 0, current.stdout == Self.installedKillSwitchReadback,
+           status.exitCode == 0, status.stdout.contains("Status: Enabled") {
+            reply(true, nil)
+            return
+        }
 
         let loadResult = runCommand(
             executable: pfctl,
@@ -882,18 +945,27 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
         // Idempotent enable — "pf already enabled" is not a failure, same
         // tolerance startTunnel already applies to wg-quick's "already exists as".
         let enableResult = runCommand(executable: pfctl, arguments: ["-e"])
+        // Old floating states bypass new filtering rules. Recovery retains the
+        // anchor and endpoint exception, but clears states before any interface
+        // is stopped so traffic cannot fall back to a physical connection.
+        let clearStates = runCommand(executable: pfctl, arguments: ["-F", "states"])
+        guard clearStates.exitCode == 0 else {
+            reply(false, "Kill switch rules loaded but old connection states could not be cleared")
+            return
+        }
         let alreadyEnabled = (enableResult.stdout + enableResult.stderr).contains("pf already enabled")
         guard enableResult.exitCode == 0 || alreadyEnabled else {
             reply(false, commandError(enableResult, fallback: "Unable to enable packet filter"))
             return
         }
 
-        // Replace the old anchor only after its replacement has loaded.
-        let legacy = runCommand(executable: pfctl, arguments: ["-a", Self.legacyKillSwitchAnchor, "-F", "all"])
-        guard legacy.exitCode == 0 else {
-            reply(false, commandError(legacy, fallback: "Unable to clear legacy kill switch rules"))
+        let readback = runCommand(executable: pfctl, arguments: ["-a", Self.killSwitchAnchor, "-sr"])
+        guard readback.exitCode == 0, readback.stdout.contains("block drop quick all") else {
+            reply(false, "Unable to verify kill switch rules")
             return
         }
+        Self.installedKillSwitchRules = rulesText
+        Self.installedKillSwitchReadback = readback.stdout
 
         reply(true, nil)
     }

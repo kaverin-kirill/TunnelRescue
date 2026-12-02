@@ -1,6 +1,6 @@
 #!/bin/bash
 # The helper chooses the engine that runs a tunnel. These checks pin the wiring: every place
-# that used to assume wg-quick and /var/run/wireguard must follow the engine, and status must
+# that used to assume wg-quick and /var/run/tunnelrescue-wg must follow the engine, and status must
 # never hand the app an unreduced awg dump (its interface line carries the private key).
 set -euo pipefail
 
@@ -44,8 +44,8 @@ grep -q 'RuntimeStatusDump.redactedWireGuard(wg.stdout)' "$HELPER" ||
     fail "raw awg output must never be passed on"
 test "$(grep -c 'inAll: RuntimeEngine.runtimeDirectories' "$HELPER")" -ge 3 ||
     fail "runtime config discovery must cover both engines"
-! grep -q 'in: URL(fileURLWithPath: "/var/run/wireguard")' "$HELPER" ||
-    fail "no discovery path may look only at /var/run/wireguard"
+! grep -q 'in: URL(fileURLWithPath: "/var/run/tunnelrescue-wg")' "$HELPER" ||
+    fail "no discovery path may look only at /var/run/tunnelrescue-wg"
 grep -q 'hasUserspaceSockets(inAny:' "$HELPER" ||
     fail "the tools-unavailable check must see sockets of every engine"
 

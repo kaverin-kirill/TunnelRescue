@@ -1,0 +1,81 @@
+TunnelRescue 1.3.1 — WireTunnels recovery fork
+
+Based on FMDigitech/WireTunnels 1.1.0 (cb03d6d), with original licenses retained.
+The official WireTunnels app and its profiles remain separate. Upstream automatic
+updates are disabled so they cannot overwrite this fork.
+
+USE
+
+Launch /Applications/TunnelRescue.app. Approve its separate helper on first setup.
+Subsequent status, connection, and recovery operations use authenticated local IPC.
+Settings > Monitoring controls automatic recovery for active WireGuard and
+AmneziaWG tunnels. Default checks run every 15 seconds, with a settling period
+and three failed checks. Recovery checks use only the selected tunnel.
+
+KILL SWITCH
+
+Once armed, protection persists through failed recovery, Disconnect, Quit, and
+relaunch. To restore ordinary Internet access, explicitly turn off Kill Switch
+for each protected tunnel. Do this before switching to the official app.
+
+The firewall places narrow exceptions before a final QUICK deny. Later macOS
+Internet Sharing rules cannot override it. State is bound to interfaces; changing
+policy clears old floating states. Healthy unchanged policy checks do not reset
+connections. The helper also refreshes Docker topology while protection is armed.
+
+Docker virtual bridges are allowed only when all their members are virtual
+vmenet interfaces. Physical bridges are excluded. Containers can use the VPN;
+published services work locally. Other Wi-Fi devices are blocked from accessing
+those services while the guard is armed. DHCP and IPv6 neighbor discovery remain
+available to re-establish the physical link; public DNS has no uplink exception.
+
+Recovery freezes numeric peer endpoints in helper-owned runtime copies before
+stopping interfaces. Original configurations and keys are preserved. Failed
+restarts retain the guard and retry with increasing delays. Multi-hop exits stay
+restricted to their hop while rebuilding.
+
+BUILD
+
+Use Xcode's WireTunnels scheme (product TunnelRescue), macOS Release/arm64.
+Choose your own signing team and update the app/helper signature requirements
+consistently. Never remove helper signature checks. DynamicNotchKit 1.1.0 is
+vendored; WireGuard/AmneziaWG revisions are pinned in Scripts/wireguard-versions.env.
+Build into build.noindex/DerivedData to avoid duplicate apps in Spotlight.
+Generated tools, private profiles, runtime files, and build products are not tracked.
+
+CHECKS
+
+python3 Tests/run_recovery_tests.py
+python3 Tests/run_recovery_lifecycle_tests.py
+python3 Tests/run_disconnect_tests.py
+python3 Tests/run_metadata_tests.py
+bash Scripts/test_kill_switch.sh
+bash Scripts/test_helper_access_control.sh
+bash Scripts/test_helper_version_alignment.sh
+bash Scripts/test_managed_helper_safety.sh
+
+The opt-in local integration controller is Tests/run_local_firewall_integration.py.
+It requires an already approved helper, one active personal tunnel, and the
+isolated Docker probe on localhost:18080 (a curl-capable container named
+tunnelrescue-firewall-probe). Explicit --allow-network-interruption is required.
+It simulates a data stall using the existing helper, drives the actual recovery
+state machine with a controlled clock, tests Disconnect/Quit/relaunch, and always
+runs a local restoration instance. No Internet connection or manual tunnel toggle
+is needed to control the test. Healthy and blocked network checks have timeouts.
+The controlled test clock avoids waiting minutes for settling/retry timers; real
+probes, firewall operations, and tunnel restarts still execute.
+
+A passed test describes this Mac and tested network conditions. Live IPv6 egress,
+remote LAN clients, and every possible third-party firewall configuration require
+separate environments. Existing upstream compiler warnings remain.
+
+LATEST VALIDATION
+
+The unattended 2026-12-02 run passed in 69.3 seconds. Recovery, Disconnect,
+Quit/relaunch and reconnection were driven locally. All 281 physical TCP probes
+were blocked; physical DNS produced no replies. Host and Docker public HTTPS
+were blocked while disconnected; local Docker HTTP stayed available. The final
+connection was restored without user intervention. See Tests/Validation-2026-12-02.md.
+
+Install future signed builds with Scripts/install_local_build.py. It preserves
+executable permissions and keeps backups in an excluded .noindex directory.

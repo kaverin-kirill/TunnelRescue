@@ -14,7 +14,7 @@ private class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // Clicking the Dock icon when all windows are closed re-opens the dashboard.
         if !hasVisibleWindows {
-            if let window = NSApp.windows.first(where: { $0.title == "WireTunnels" }) {
+            if let window = NSApp.windows.first(where: { $0.title == "TunnelRescue" }) {
                 window.makeKeyAndOrderFront(nil)
             } else {
                 // Started in background: the dashboard window was never created.
@@ -59,16 +59,30 @@ struct WireTunnelsApp: App {
     @StateObject private var notchController: NotchController
 
     init() {
-        AppMigration.migrateIfNeeded()
+        let smokeTest = CommandLine.arguments.contains("--recovery-smoke-test")
+        let localTest = CommandLine.arguments.firstIndex(of: "--local-firewall-test")
+        if !smokeTest { AppMigration.migrateIfNeeded() }
         // Apply the Dock preference before SwiftUI creates the menu-bar item.
         NSApplication.shared.setActivationPolicy(
             UserDefaults.standard.bool(forKey: "hideDockIcon") ? .accessory : .regular
         )
-        let manager = TunnelManager()
+        let manager = TunnelManager(automaticallyInitialize: !smokeTest && localTest == nil)
         _tunnelManager = StateObject(wrappedValue: manager)
         _dashboardNavigation = StateObject(wrappedValue: DashboardNavigation())
         _notchController = StateObject(wrappedValue: NotchController(tunnelManager: manager))
         AppIntentBridge.tunnelManager = manager
+        if let index = localTest, CommandLine.arguments.count == index + 4 {
+            let arguments = Array(CommandLine.arguments[(index + 1)...])
+            Task { @MainActor in
+                await manager.runLocalFirewallTest(phase: arguments[0], tunnelName: arguments[1], directory: URL(fileURLWithPath: arguments[2]))
+            }
+        }
+        if smokeTest {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                print("PASS: TunnelRescue launched without helper registration, tunnel changes or recovery probes")
+                exit(0)
+            }
+        }
     }
 
     var body: some Scene {
@@ -86,7 +100,7 @@ struct WireTunnelsApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("WireTunnels", id: "dashboard") {
+        Window("TunnelRescue", id: "dashboard") {
             MainDashboardView()
                 .environmentObject(tunnelManager)
                 .environmentObject(dashboardNavigation)

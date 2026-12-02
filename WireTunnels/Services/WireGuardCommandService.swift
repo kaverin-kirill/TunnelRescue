@@ -22,9 +22,9 @@ struct RouteEntry: Codable, Equatable {
 
 @MainActor
 final class WireGuardCommandService {
-    nonisolated static let helperMachServiceName = "com.fmdigitech.WireTunnels.helper"
+    nonisolated static let helperMachServiceName = "com.kirill.TunnelRescue.helper"
     nonisolated static let expectedHelperVersion = "1.1.0"
-    nonisolated static let expectedHelperProtocolRevision = "ethernet-subnets-v1-helper-tools-profile-dns-awg-engine-marker-proxy-flush"
+    nonisolated static let expectedHelperProtocolRevision = "tunnelrescue-firewall-v2"
     private static let helperCheckTimeoutNanoseconds: UInt64 = 3_000_000_000
     private static let keyGenerationTimeoutNanoseconds: UInt64 = 10_000_000_000
     nonisolated private static let operationTimeoutNanoseconds: UInt64 = 30_000_000_000
@@ -33,7 +33,7 @@ final class WireGuardCommandService {
     nonisolated private static let tunnelOperationTimeoutNanoseconds: UInt64 = 75_000_000_000
     private static let toolStatusTimeoutNanoseconds: UInt64 = 60_000_000_000
     // Plist must be at Contents/Library/LaunchDaemons/ in the app bundle
-    nonisolated static let helperPlistName = "com.fmdigitech.WireTunnels.helper.plist"
+    nonisolated static let helperPlistName = "com.kirill.TunnelRescue.helper.plist"
 
     private var connection: NSXPCConnection?
     private var seenCommandEvents: Set<UUID> = []
@@ -384,6 +384,15 @@ final class WireGuardCommandService {
         } catch {
             await logCommandDiagnostics()
             throw error
+        }
+    }
+
+    func prepareTunnelRecovery(configPath: String) async throws {
+        let name = URL(fileURLWithPath: configPath).lastPathComponent
+        try await performHelperOperation(timeoutDescription: "Preparing protected recovery", timeoutNanoseconds: Self.tunnelOperationTimeoutNanoseconds) { helper, complete in
+            helper.prepareTunnelRecovery(named: name) { success, error in
+                complete(success ? .success(()) : .failure(CommandError.tunnelStartFailed(error ?? "Unable to prepare recovery")))
+            }
         }
     }
 

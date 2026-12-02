@@ -81,7 +81,7 @@ struct TunnelShutdownTests {
             guard !TunnelShutdownRuntimeProbe.hasNoRuntimeEvidence(inAny: [wireGuard, amnezia]) else {
                 fatalError("An AmneziaWG tunnel alias was hidden by checking only the WireGuard directory")
             }
-            guard TunnelShutdownRuntimeProbe.engineRuntimeDirectories.map(\.path) == ["/var/run/wireguard", "/var/run/amneziawg"] else {
+            guard TunnelShutdownRuntimeProbe.engineRuntimeDirectories.map(\.path) == ["/var/run/tunnelrescue-wg", "/var/run/tunnelrescue-awg"] else {
                 fatalError("The probe must cover both engines' runtime directories")
             }
         } catch { fatalError("Engine runtime fixture failed: \(error)") }

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_SERVICE="${ROOT_DIR}/WireTunnels/Services/WireGuardCommandService.swift"
 HELPER="${ROOT_DIR}/WireTunnelsHelper/HelperTool.swift"
-PLIST="${ROOT_DIR}/WireTunnelsHelper/com.fmdigitech.WireTunnels.helper-Info.plist"
+PLIST="${ROOT_DIR}/WireTunnelsHelper/com.kirill.TunnelRescue.helper-Info.plist"
 
 expected=$(sed -n 's/.*expectedHelperVersion = "\([^"]*\)".*/\1/p' "$APP_SERVICE")
 reported=$(sed -n 's/.*helperVersionNumber = "\([^"]*\)".*/\1/p' "$HELPER")

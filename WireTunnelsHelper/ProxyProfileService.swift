@@ -23,7 +23,7 @@ final class ProxyProfileService {
     }
 
     static let shared = ProxyProfileService(
-        journalURL: URL(fileURLWithPath: "/Library/Application Support/WireTunnels/proxy-state.json"))
+        journalURL: URL(fileURLWithPath: "/Library/Application Support/TunnelRescue/proxy-state.json"))
 
     private let journalURL: URL
     private let lock = NSLock()

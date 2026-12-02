@@ -72,7 +72,7 @@ struct NotchExpandedView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("WireTunnels").font(.caption.bold())
+                Text("TunnelRescue").font(.caption.bold())
                 Spacer()
                 if let name = activeProfileName {
                     Label(name, systemImage: "wifi").font(.caption2).foregroundStyle(.white.opacity(0.6))

@@ -11,7 +11,7 @@ binaries required by WireTunnels into the app bundle.
    are available, and prints a clear error with remediation steps if any are missing.
 
 2. **Checks the build cache** — if all three binaries already exist in
-   `build/wireguard-cache/` and the cached revisions and patch hashes match
+   `build.noindex/wireguard-cache/` and the cached revisions and patch hashes match
    `Scripts/wireguard-versions.env`, compilation is skipped.
 
 3. **Builds wireguard-go** (Apache 2.0) from
@@ -38,7 +38,7 @@ binaries required by WireTunnels into the app bundle.
    $BUILT_PRODUCTS_DIR/$CONTENTS_FOLDER_PATH/Resources/wireguard/
    ```
    The privileged helper then installs them to
-   `/Library/Application Support/WireTunnels/bin/` at runtime.
+   `/Library/Application Support/TunnelRescue/bin/` at runtime.
 
 ### Prerequisites
 
@@ -61,13 +61,13 @@ binaries required by WireTunnels into the app bundle.
    "${SRCROOT}/Scripts/build_wireguard_binaries.sh"
    ```
 6. Move the phase **before** the "Copy Bundle Resources" phase.
-7. Optionally, add `${SRCROOT}/build/wireguard-cache/wireguard-go` etc. to the
+7. Optionally, add `${SRCROOT}/build.noindex/wireguard-cache/wireguard-go` etc. to the
    **Output Files** list so Xcode can skip the phase when the cache is fresh.
 
 ### Cache location
 
 ```
-<project root>/build/wireguard-cache/
+<project root>/build.noindex/wireguard-cache/
 ├── .built_version          # revisions, patch hashes and signing identity; used for cache invalidation
 ├── wireguard-go            # universal binary
 ├── wireguard-go-arm64      # intermediate slice
@@ -87,7 +87,7 @@ The `build/` directory is excluded from version control via `.gitignore`.
 Delete the cache directory and build again:
 
 ```bash
-rm -rf "$(git rev-parse --show-toplevel)/build/wireguard-cache"
+rm -rf "$(git rev-parse --show-toplevel)/build.noindex/wireguard-cache"
 ```
 
 Then trigger a build in Xcode (Cmd+B). The script checks out the immutable
@@ -139,8 +139,8 @@ Before distributing a release:
 1. Archive with a Developer ID Application certificate and hardened runtime.
 2. Verify the app and embedded helper with `codesign --verify --deep --strict`.
 3. Submit the archive with `xcrun notarytool submit ... --wait`.
-4. Staple with `xcrun stapler staple WireTunnels.app`.
-5. Verify with `xcrun stapler validate WireTunnels.app` and
-   `spctl --assess --type execute --verbose WireTunnels.app`.
+4. Staple with `xcrun stapler staple TunnelRescue.app`.
+5. Verify with `xcrun stapler validate TunnelRescue.app` and
+   `spctl --assess --type execute --verbose TunnelRescue.app`.
 6. Install the app in `/Applications` and test helper approval, automatic tool
    installation, connect, and disconnect on a clean account.

@@ -53,7 +53,7 @@ enum DNSRecoveryError: Error, LocalizedError {
 /// abandoned DNS. Pending setters are persisted before mutation, including
 /// restoration, so a fresh process can finish after forced termination.
 struct DNSRecoveryService {
-    static let systemDirectory = URL(fileURLWithPath: "/Library/Application Support/WireTunnels/dns-state", isDirectory: true)
+    static let systemDirectory = URL(fileURLWithPath: "/Library/Application Support/TunnelRescue/dns-state", isDirectory: true)
     let directory: URL
     let network: DNSRecoveryNetwork
     let expectedUID: uid_t
@@ -368,7 +368,7 @@ struct DNSRecoveryService {
 
 struct SystemDNSRecoveryNetwork: DNSRecoveryNetwork {
     /// One directory per engine: a tunnel's alias marker and socket live in the directory of the
-    /// engine that runs it (wg-quick: /var/run/wireguard, awg-quick: /var/run/amneziawg).
+    /// engine that runs it (wg-quick: /var/run/tunnelrescue-wg, awg-quick: /var/run/tunnelrescue-awg).
     private let runtimeDirectories: [URL]
     private let expectedUID: uid_t
 

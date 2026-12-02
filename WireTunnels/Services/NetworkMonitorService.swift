@@ -33,7 +33,7 @@ final class NetworkMonitorService: NSObject, ObservableObject {
 
     private let readPhysicalNetwork: @MainActor () -> PhysicalNetworkSnapshot?
     private let diagnostics: LogService
-    private let log     = Logger(subsystem: "com.fmdigitech.WireTunnels", category: "NetworkMonitor")
+    private let log     = Logger(subsystem: "com.kirill.TunnelRescue", category: "NetworkMonitor")
     private let locationManager = CLLocationManager()
     private var addressStore: SCDynamicStore?
 

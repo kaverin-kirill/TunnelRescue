@@ -3,19 +3,19 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.fmdigitech.WireTunnels.helper</string>
+    <string>com.kirill.TunnelRescue.helper</string>
     <key>MachServices</key>
     <dict>
-        <key>com.fmdigitech.WireTunnels.helper</key>
+        <key>com.kirill.TunnelRescue.helper</key>
         <true/>
     </dict>
     <key>BundleProgram</key>
-    <string>Contents/Library/LaunchDaemons/com.fmdigitech.WireTunnels.helper</string>
+    <string>Contents/Library/LaunchDaemons/com.kirill.TunnelRescue.helper</string>
     <key>RunAtLoad</key>
     <true/>
     <key>AssociatedBundleIdentifiers</key>
     <array>
-        <string>com.fmdigitech.WireTunnels</string>
+        <string>com.kirill.TunnelRescue</string>
     </array>
 </dict>
 </plist>

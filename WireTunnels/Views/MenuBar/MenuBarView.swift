@@ -30,7 +30,7 @@ struct MenuBarView: View {
 
             // Header row with app name and warning badge
             HStack {
-                Text("WireTunnels")
+                Text("TunnelRescue")
                     .font(.headline)
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
@@ -269,7 +269,7 @@ struct MenuBarView: View {
             }
             DispatchQueue.main.async {
                 NSApp.windows
-                    .filter { $0.title == "WireTunnels" }
+                    .filter { $0.title == "TunnelRescue" }
                     .forEach {
                         $0.deminiaturize(nil)
                         $0.makeKeyAndOrderFront(nil)

@@ -253,7 +253,7 @@ private struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationTitle("WireTunnels")
+        .navigationTitle("TunnelRescue")
         .onChange(of: selection) { _, _ in
             selectedTunnel = nil
         }

@@ -53,8 +53,8 @@ struct RuntimeConfigLocatorTests {
         }
         guard RuntimeEngine.amneziaWG.quickTool == "awg-quick", RuntimeEngine.amneziaWG.showTool == "awg",
               RuntimeEngine.amneziaWG.userspaceTool == "amneziawg-go",
-              RuntimeEngine.amneziaWG.runtimeDirectory.path == "/var/run/amneziawg",
-              RuntimeEngine.wireGuard.runtimeDirectory.path == "/var/run/wireguard" else {
+              RuntimeEngine.amneziaWG.runtimeDirectory.path == "/var/run/tunnelrescue-awg",
+              RuntimeEngine.wireGuard.runtimeDirectory.path == "/var/run/tunnelrescue-wg" else {
             fatalError("Each engine must use its own tools and runtime directory")
         }
         guard RuntimeEngine.engine(runningAlias: "no-such-alias-\(UUID().uuidString)") == nil else {

@@ -61,8 +61,8 @@ final class TunnelShutdownCoordinator {
 enum TunnelShutdownRuntimeProbe {
     /// Each engine keeps its tunnels' alias and socket files in its own directory.
     static let engineRuntimeDirectories = [
-        URL(fileURLWithPath: "/var/run/wireguard", isDirectory: true),
-        URL(fileURLWithPath: "/var/run/amneziawg", isDirectory: true)
+        URL(fileURLWithPath: "/var/run/tunnelrescue-wg", isDirectory: true),
+        URL(fileURLWithPath: "/var/run/tunnelrescue-awg", isDirectory: true)
     ]
 
     static func hasNoRuntimeEvidence(inAny directories: [URL] = engineRuntimeDirectories) -> Bool {

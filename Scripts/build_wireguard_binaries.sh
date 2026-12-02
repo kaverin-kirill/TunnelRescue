@@ -27,7 +27,7 @@ SRCROOT="${SRCROOT:-.}"
 OUTPUT_DIR="${BUILT_PRODUCTS_DIR:-}/${CONTENTS_FOLDER_PATH:-}/Resources/wireguard"
 TOOL_ANCHOR="${BUILT_PRODUCTS_DIR:-}/ToolAnchors/wg-quick.sha256"
 AWG_TOOL_ANCHOR="${BUILT_PRODUCTS_DIR:-}/ToolAnchors/awg-quick.sha256"
-CACHE_DIR="${SRCROOT}/build/wireguard-cache"
+CACHE_DIR="${SRCROOT}/build.noindex/wireguard-cache"
 WG_GO_DIR="${CACHE_DIR}/wireguard-go-src"
 WG_TOOLS_DIR="${CACHE_DIR}/wireguard-tools-src"
 AWG_GO_DIR="${CACHE_DIR}/amneziawg-go-src"
@@ -100,6 +100,7 @@ check_prerequisites() {
 # ── Cache check ───────────────────────────────────────────────────────────────
 get_versions() {
     local bash3_hash dns_hash
+    shasum -a 256 "${SRCROOT}/Scripts/isolate_runtime.py" | awk '{print $1}'
     bash3_hash=$(shasum -a 256 "$WG_QUICK_PATCH" | awk '{print $1}')
     dns_hash=$(shasum -a 256 "$WG_QUICK_DNS_PATCH" | awk '{print $1}')
     # The signing scheme and identity are part of the key: the helper rejects tools
@@ -144,6 +145,7 @@ checkout_revision() {
         echo_error "Pinned revision mismatch for $repo_url"
         exit 1
     }
+    python3 "${SRCROOT}/Scripts/isolate_runtime.py" "$destination"
 }
 
 # Signs a cached Mach-O binary once, at build time, so its bytes (and thus its
@@ -294,6 +296,7 @@ patch_quick_script() {
         mv "${out}.next" "$out"
         current="$out"
     done
+    python3 "${SRCROOT}/Scripts/isolate_runtime.py" "$out"
     /bin/bash -n "$out"
     chmod +x "$out"
 }
@@ -349,6 +352,7 @@ write_manifest() {
             printf ',\n    {"name":"%s","sha256":"%s"}' "$(basename "$extra_patch")" "$(shasum -a 256 "$extra_patch" | awk '{print $1}')"
         done
         printf ',\n    {"name":"%s","sha256":"%s"}' "$(basename "$AWG_QUICK_PATCH")" "$(shasum -a 256 "$AWG_QUICK_PATCH" | awk '{print $1}')"
+        printf ',\n    {"name":"isolate_runtime.py","sha256":"%s"}' "$(shasum -a 256 "${SRCROOT}/Scripts/isolate_runtime.py" | awk '{print $1}' | awk '{print $1}')"
         printf '\n  ],\n'
         printf '  "artifacts": [\n'
         printf '    %s,\n' "$(artifact_json wg "$WIREGUARD_TOOLS_REPO" "$WIREGUARD_TOOLS_REVISION" "wireguard-tools@${WIREGUARD_TOOLS_REVISION:0:12}")"

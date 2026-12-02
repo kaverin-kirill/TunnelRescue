@@ -12,7 +12,7 @@ import SystemConfiguration
 final class IPv6ServiceRegistrar {
     static let shared = IPv6ServiceRegistrar()
     static let keyPattern = "State:/Network/Service/WireTunnels-[^/]+/IPv6"
-    static func key(for interface: String) -> String { "State:/Network/Service/WireTunnels-\(interface)/IPv6" }
+    static func key(for interface: String) -> String { "State:/Network/Service/TunnelRescue-\(interface)/IPv6" }
 
     private let queue = DispatchQueue(label: "com.fmdigitech.wiretunnels.ipv6-service")
     // Temporary values are dropped by configd when this session ends, so a crashed helper

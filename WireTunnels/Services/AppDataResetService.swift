@@ -1,7 +1,7 @@
 import Foundation
 
 extension Notification.Name {
-    static let appDataDidReset = Notification.Name("WireTunnels.appDataDidReset")
+    static let appDataDidReset = Notification.Name("TunnelRescue.appDataDidReset")
 }
 
 final class AppDataResetService {
@@ -21,7 +21,7 @@ final class AppDataResetService {
         ],
         defaults: UserDefaults = .standard,
         defaultsDomain: String = Bundle.main.bundleIdentifier
-            ?? "com.fmdigitech.WireTunnels",
+            ?? "com.kirill.TunnelRescue",
         notificationCenter: NotificationCenter = .default,
         fileManager: FileManager = .default
     ) {

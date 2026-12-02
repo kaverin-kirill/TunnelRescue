@@ -163,7 +163,7 @@ struct Tunnel: Identifiable, Codable, Equatable, Hashable {
         self.isFavorite = false
         self.autostart = false
         self.autoConnectRule = AutoConnectRule()
-        self.killSwitchEnabled = false
+        self.killSwitchEnabled = true
         self.ipFamilyLeakWarningAcknowledged = false
         self.allowedIPs = []
         self.excludedRoutes = []

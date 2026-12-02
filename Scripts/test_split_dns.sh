@@ -61,8 +61,8 @@ func expect(_ c: Bool, _ m: String) { if !c { fatalError(m) } }
 let fm = FileManager.default
 let dir = NSTemporaryDirectory() + "resolver-\(UUID().uuidString)"
 defer { try? fm.removeItem(atPath: dir) }
-let me = "# Managed by WireTunnels (uid 501)"
-let other = "# Managed by WireTunnels (uid 502)"
+let me = "# Managed by TunnelRescue (uid 501)"
+let other = "# Managed by TunnelRescue (uid 502)"
 
 // foreign files and symlinks must survive and be reported
 try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)

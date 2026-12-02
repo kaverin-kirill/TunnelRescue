@@ -3,8 +3,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PLIST="$ROOT_DIR/WireTunnelsHelper/com.fmdigitech.WireTunnels.helper.plist"
-EXPECTED_PROGRAM="Contents/Library/LaunchDaemons/com.fmdigitech.WireTunnels.helper"
+PLIST="$ROOT_DIR/WireTunnelsHelper/com.kirill.TunnelRescue.helper.plist"
+EXPECTED_PROGRAM="Contents/Library/LaunchDaemons/com.kirill.TunnelRescue.helper"
 
 actual_program=$(/usr/libexec/PlistBuddy -c "Print :BundleProgram" "$PLIST" 2>/dev/null || true)
 
@@ -21,10 +21,10 @@ fi
 echo "Helper launchd plist is configured for SMAppService"
 
 if [[ $# -gt 0 ]]; then
-    helper="$1/Contents/Library/LaunchDaemons/com.fmdigitech.WireTunnels.helper"
+    helper="$1/Contents/Library/LaunchDaemons/com.kirill.TunnelRescue.helper"
     identifier=$(codesign -dv --verbose=4 "$helper" 2>&1 | sed -n 's/^Identifier=//p')
 
-    if [[ "$identifier" != "com.fmdigitech.WireTunnels.helper" ]]; then
+    if [[ "$identifier" != "com.kirill.TunnelRescue.helper" ]]; then
         echo "Expected helper signing identifier, got '${identifier:-<missing>}'" >&2
         exit 1
     fi

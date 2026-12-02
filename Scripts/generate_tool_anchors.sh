@@ -8,7 +8,7 @@
 set -euo pipefail
 
 SRCROOT="${SRCROOT:-.}"
-CACHE_DIR="${SRCROOT}/build/wireguard-cache"
+CACHE_DIR="${SRCROOT}/build.noindex/wireguard-cache"
 SWIFT_OUT="${BUILT_PRODUCTS_DIR:?}/ToolAnchors/ToolAnchors.generated.swift"
 HASH_OUT="${BUILT_PRODUCTS_DIR:?}/ToolAnchors/wg-quick.sha256"
 AWG_HASH_OUT="${BUILT_PRODUCTS_DIR:?}/ToolAnchors/awg-quick.sha256"

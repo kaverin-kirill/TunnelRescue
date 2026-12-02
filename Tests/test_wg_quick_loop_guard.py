@@ -86,7 +86,7 @@ def check(guarded=True):
         endpoint = 'route -q -n add -inet 203.0.113.7 -gateway 192.0.2.1'
         catch_all = 'route -q -n add -inet 0.0.0.0/1 -interface utun99'
         assert rule in events, 'Startup did not drop wireguard-go packets that re-enter the tunnel: %r' % events
-        assert 'pfctl -q -a com.apple/wiretunnels.guard.utun99 -f -' in events, events
+        assert 'pfctl -q -a com.apple/tunnelrescue.guard.utun99 -f -' in events, events
         assert any(event.startswith('pfctl') and ' -e ' in event + ' ' for event in events), 'Guard loaded without enabling pf'
         assert events.index('up') < events.index(rule) < events.index(catch_all), 'Guard was not in place before routing'
         assert events.index(endpoint) < events.index(catch_all), 'Catch-all routes were added before the endpoint route'
@@ -124,7 +124,7 @@ REAL_INTERFACE=utun99
 del_routes
 '''
         events = run(root, source, teardown)
-        assert events == ['pfctl -q -a com.apple/wiretunnels.guard.utun99 -F all'], 'Teardown left the guard anchor behind: %r' % events
+        assert events == ['pfctl -q -a com.apple/tunnelrescue.guard.utun99 -F all'], 'Teardown left the guard anchor behind: %r' % events
     print('PASS: wg-quick guards against routing loops before routing and moves endpoint routes without a gap')
 
 

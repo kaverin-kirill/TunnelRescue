@@ -45,8 +45,8 @@ hop chains. Different inventory tunnels must have disjoint protected destination
 The updated app requires its matching updated helper.
 
 Both PF anchors sit directly under the standard `com.apple/*` wildcard, which
-evaluates them in name order: `com.apple/wiretunnels.inventory`, then
-`com.apple/wiretunnels.killswitch`. Inventory uses quick blocks on the wrong
+evaluates them in name order: `com.apple/tunnelrescue.inventory`, then
+`com.apple/tunnelrescue.killswitch`. Inventory uses quick blocks on the wrong
 interface; its verified VPN path falls through to the kill switch. It never uses
 a quick VPN pass, so another tunnel's pass cannot override an inventory block,
 and inventory cannot bypass the kill switch's choice of VPN. Endpoint exceptions

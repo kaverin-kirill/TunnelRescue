@@ -114,18 +114,18 @@ struct ToolInstallerTests {
             try signatureInstaller("identifier \"wireguard-go\"", into: "wrong-identifier-bin").ensureInstalled()
         }
         fails("An ad-hoc signature must not satisfy the team requirement") {
-            try signatureInstaller("anchor apple generic and identifier \"wg\" and certificate leaf[subject.OU] = \"48W4Z4X56T\"",
+            try signatureInstaller("anchor apple generic and identifier \"wg\" and certificate leaf[subject.OU] = \"4XZR6R6692\"",
                                    into: "team-bin").ensureInstalled()
         }
         precondition(!FileManager.default.fileExists(atPath: root.appendingPathComponent("team-bin").path),
                      "A rejected signature must not create bin/")
 
         // The source is always the app bundle the helper itself was launched from.
-        let helper = URL(fileURLWithPath: "/Applications/WireTunnels.app/Contents/Library/LaunchDaemons/com.fmdigitech.WireTunnels.helper")
+        let helper = URL(fileURLWithPath: "/Applications/TunnelRescue.app/Contents/Library/LaunchDaemons/com.kirill.TunnelRescue.helper")
         let toolsDirectory = try ToolInstaller.bundledToolsDirectory(executable: helper)
-        precondition(toolsDirectory.path == "/Applications/WireTunnels.app/Contents/Resources/wireguard")
-        for executable in ["/usr/local/bin/com.fmdigitech.WireTunnels.helper",
-                           "/Applications/WireTunnels.app/Contents/MacOS/com.fmdigitech.WireTunnels.helper"] {
+        precondition(toolsDirectory.path == "/Applications/TunnelRescue.app/Contents/Resources/wireguard")
+        for executable in ["/usr/local/bin/com.kirill.TunnelRescue.helper",
+                           "/Applications/TunnelRescue.app/Contents/MacOS/com.kirill.TunnelRescue.helper"] {
             fails("A helper outside an app's LaunchDaemons must not find tools") {
                 _ = try ToolInstaller.bundledToolsDirectory(executable: URL(fileURLWithPath: executable))
             }

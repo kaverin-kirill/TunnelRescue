@@ -1,9 +1,9 @@
 import Foundation
 
 struct WireGuardEnvironment: Equatable {
-    var wgPath: String?          // /Library/Application Support/WireTunnels/bin/wg
-    var wgQuickPath: String?     // /Library/Application Support/WireTunnels/bin/wg-quick
-    var wireguardGoPath: String? // /Library/Application Support/WireTunnels/bin/wireguard-go
+    var wgPath: String?          // /Library/Application Support/TunnelRescue/bin/wg
+    var wgQuickPath: String?     // /Library/Application Support/TunnelRescue/bin/wg-quick
+    var wireguardGoPath: String? // /Library/Application Support/TunnelRescue/bin/wireguard-go
     // The AmneziaWG tools are shown, not required: the helper verifies every tool and reports
     // `binariesInstalled`, so readiness does not depend on these three paths.
     var awgPath: String?

@@ -2,8 +2,8 @@ import Foundation
 
 /// The two userspace implementations the helper can run a tunnel on. Each has its own quick
 /// script, its own show tool, and its own runtime directory: awg-quick is patched to keep
-/// its alias and socket files in /var/run/amneziawg (Scripts/awg-quick-socket-dir.patch),
-/// apart from wg-quick's /var/run/wireguard.
+/// its alias and socket files in /var/run/tunnelrescue-awg (Scripts/awg-quick-socket-dir.patch),
+/// apart from wg-quick's /var/run/tunnelrescue-wg.
 enum RuntimeEngine: CaseIterable {
     case wireGuard
     case amneziaWG
@@ -12,7 +12,7 @@ enum RuntimeEngine: CaseIterable {
     var showTool: String { self == .wireGuard ? "wg" : "awg" }
     var userspaceTool: String { self == .wireGuard ? "wireguard-go" : "amneziawg-go" }
     var runtimeDirectory: URL {
-        URL(fileURLWithPath: self == .wireGuard ? "/var/run/wireguard" : "/var/run/amneziawg", isDirectory: true)
+        URL(fileURLWithPath: self == .wireGuard ? "/var/run/tunnelrescue-wg" : "/var/run/tunnelrescue-awg", isDirectory: true)
     }
 
     static var runtimeDirectories: [URL] { allCases.map(\.runtimeDirectory) }

@@ -6,12 +6,12 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT_DIR/WireTunnels.xcodeproj/project.pbxproj"
 SERVICE="$ROOT_DIR/WireTunnels/Services/WireGuardCommandService.swift"
 
-if ! grep -q '"$(SRCROOT)/WireTunnelsHelper/com.fmdigitech.WireTunnels.helper.plist"' "$PROJECT"; then
+if ! grep -q '"$(SRCROOT)/WireTunnelsHelper/com.kirill.TunnelRescue.helper.plist"' "$PROJECT"; then
     echo "Helper plist must be a declared build-phase input" >&2
     exit 1
 fi
 
-if ! grep -q '"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchDaemons/com.fmdigitech.WireTunnels.helper.plist"' "$PROJECT"; then
+if ! grep -q '"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchDaemons/com.kirill.TunnelRescue.helper.plist"' "$PROJECT"; then
     echo "Packaged helper plist must be a declared build-phase output" >&2
     exit 1
 fi

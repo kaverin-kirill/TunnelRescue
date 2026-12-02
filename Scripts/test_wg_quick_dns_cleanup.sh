@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-WG_QUICK="${1:-${ROOT_DIR}/build/wireguard-cache/wg-quick}"
+WG_QUICK="${1:-${ROOT_DIR}/build.noindex/wireguard-cache/wg-quick}"
 
 if [[ ! -f "$WG_QUICK" ]]; then
     echo "wg-quick not found: $WG_QUICK" >&2
