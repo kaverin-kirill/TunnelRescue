@@ -1,0 +1,45 @@
+--- wg-quick
++++ wg-quick
+@@ -504,9 +504,26 @@
+ 	DNS_STATE_SAVED=0
+ }
+ 
++monitor_socket_is_current() {
++	[[ "$(stat -f '%d:%i' "$monitor_socket" 2>/dev/null)" == "$monitor_socket_id" ]]
++}
++
++monitor_cleanup() {
++	local current_id
++	current_id="$(stat -f '%d:%i' "$monitor_socket" 2>/dev/null || true)"
++	# A reused utun name belongs to a different session. Its routes, DNS, and
++	# loop guard must never be removed by this old monitor's EXIT trap.
++	if [[ -z $current_id || $current_id == "$monitor_socket_id" ]]; then
++		del_routes
++		del_dns
++	fi
++}
++
+ monitor_daemon() {
++	local monitor_socket="/var/run/wireguard/$REAL_INTERFACE.sock" monitor_socket_id
++	monitor_socket_id="$(stat -f '%d:%i' "$monitor_socket")" || return $?
+ 	echo "[+] Backgrounding route monitor" >&2
+-	(trap 'del_routes; del_dns; exit 0' INT TERM EXIT
++	(trap 'monitor_cleanup; exit 0' INT TERM EXIT
+ 	exec >/dev/null 2>&1
+ 	exec 19< <(exec route -n monitor)
+ 	local event mpid=$!
+@@ -516,12 +533,13 @@
+ 	# endpoints change.
+ 	while read -u 19 -r event; do
+ 		[[ $event == RTM_* ]] || continue
++		monitor_socket_is_current || break
+ 		ifconfig "$REAL_INTERFACE" >/dev/null 2>&1 || break
+ 		[[ $AUTO_ROUTE4 -eq 1 || $AUTO_ROUTE6 -eq 1 ]] && set_endpoint_direct_route
+ 		[[ -z $MTU ]] && set_mtu
+ 		if [[ ${#DNS[@]} -gt 0 ]]; then
+ 			set_dns
+-			sleep 2 && ifconfig "$REAL_INTERFACE" >/dev/null 2>&1 && set_dns
++			sleep 2 && monitor_socket_is_current && ifconfig "$REAL_INTERFACE" >/dev/null 2>&1 && set_dns
+ 		fi
+ 	done
+ 	kill $mpid) &

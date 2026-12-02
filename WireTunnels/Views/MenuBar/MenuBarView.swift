@@ -8,7 +8,7 @@ struct MenuBarView: View {
     @Environment(\.openWindow) var openWindow
     @Environment(\.openSettings) var openSettings
 
-    private var menuChains: [HopChain] { tunnelManager.hopChains.filter(\.isEnabled) }
+    private var menuChains: [HopChain] { tunnelManager.hopChains }
 
     private func chainMembers(_ chain: HopChain) -> (hop: Tunnel?, exit: Tunnel?) {
         (tunnelManager.tunnels.first { $0.id == chain.hopTunnelID },
@@ -16,15 +16,16 @@ struct MenuBarView: View {
     }
 
     private var standaloneTunnels: [Tunnel] {
-        // Connected and incomplete chains are controlled as a unit. Fully idle
-        // members remain available individually, as in the dashboard.
-        let grouped = Set(menuChains.filter { chain in
-            let members = chainMembers(chain)
-            return members.hop?.isActive == true || members.exit?.isActive == true || tunnelManager.isHopChainBusy(chain)
-        }.flatMap { [$0.hopTunnelID, $0.exitTunnelID] })
+        let grouped = Set(menuChains.flatMap { [$0.hopTunnelID, $0.exitTunnelID] })
         return tunnelManager.tunnels.filter { !grouped.contains($0.id) }
     }
 
+    private func chainIsOn(_ chain: HopChain) -> Bool {
+        let members = chainMembers(chain)
+        return members.hop?.isActive == true || members.exit?.isActive == true || tunnelManager.isHopChainBusy(chain)
+    }
+    private var activeChains: [HopChain] { menuChains.filter(chainIsOn) }
+    private var inactiveChains: [HopChain] { menuChains.filter { !chainIsOn($0) } }
     private var activeTunnels: [Tunnel] { standaloneTunnels.filter(\.isActive) }
     private var inactiveTunnels: [Tunnel] { standaloneTunnels.filter { !$0.isActive } }
 
@@ -102,12 +103,7 @@ struct MenuBarView: View {
                         }
                         Spacer()
                         if status == .connectionLost {
-                            Button("Retry") {
-                                Task { await tunnelManager.connectTunnel(tunnel) }
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Retry connection for \(tunnel.name)")
-                            .accessibilityLabel("Retry connection for \(tunnel.name)")
+                            ProtectedReconnectButton(tunnel: tunnel)
                         }
                         Button("Details") { openDashboard(tunnelID: tunnel.id) }
                         .buttonStyle(.borderless)
@@ -120,42 +116,10 @@ struct MenuBarView: View {
                 }
             }
 
-            if !menuChains.isEmpty {
-                HStack {
-                    SectionHeader(title: "Multi-Hop")
-                    Spacer()
-                    Button("Manage…", action: openChains)
-                        .buttonStyle(.borderless)
-                        .font(.caption)
-                        .padding(.trailing, 12)
-                }
-                ForEach(menuChains) { chain in
-                    let members = chainMembers(chain)
-                    HopChainMenuRow(
-                        hop: members.hop,
-                        exit: members.exit,
-                        isBusy: tunnelManager.isHopChainBusy(chain),
-                        canConnect: tunnelManager.canConnectTunnels,
-                        isShuttingDown: tunnelManager.isShuttingDown
-                    ) {
-                        Task {
-                            // Read current state when the action begins; a partially
-                            // connected chain must tear down before it can reconnect.
-                            let live = chainMembers(chain)
-                            if live.hop?.isActive == true || live.exit?.isActive == true {
-                                await tunnelManager.disconnectHopChain(chain)
-                            } else {
-                                await tunnelManager.connectHopChain(chain)
-                            }
-                        }
-                    }
-                }
-                Divider().padding(.vertical, 2)
-            }
-
             // Connected section
-            if !activeTunnels.isEmpty {
+            if !activeTunnels.isEmpty || !activeChains.isEmpty {
                 SectionHeader(title: "Connected")
+                ForEach(activeChains) { chain in chainRow(chain) }
 
                 let showCharts = activeTunnels.count <= 2
                 ForEach(activeTunnels) { tunnel in
@@ -196,8 +160,9 @@ struct MenuBarView: View {
             }
 
             // Disconnected section
-            if !inactiveTunnels.isEmpty {
+            if !inactiveTunnels.isEmpty || !inactiveChains.isEmpty {
                 SectionHeader(title: "Disconnected")
+                ForEach(inactiveChains) { chain in chainRow(chain) }
 
                 ForEach(inactiveTunnels) { tunnel in
                     TunnelMenuRow(
@@ -252,10 +217,6 @@ struct MenuBarView: View {
                 openDashboard()
             }
 
-            if menuChains.isEmpty {
-                MenuActionButton(label: "Multi-Hop…", systemImage: "arrow.triangle.branch", action: openChains)
-            }
-
             MenuActionButton(label: "Settings", systemImage: "gear") {
                 MenuBarDismissalController.performNavigation {
                     NSApp.activate(ignoringOtherApps: true)
@@ -305,8 +266,21 @@ struct MenuBarView: View {
         )
     }
 
-    private func openChains() {
-        openDashboard(sidebar: .multiHop)
+    @ViewBuilder private func chainRow(_ chain: HopChain) -> some View {
+        let members = chainMembers(chain)
+        HopChainMenuRow(chain: chain, hop: members.hop, exit: members.exit,
+                        isBusy: tunnelManager.isHopChainBusy(chain),
+                        canConnect: tunnelManager.canConnectTunnels,
+                        isShuttingDown: tunnelManager.isShuttingDown) {
+            Task {
+                let live = chainMembers(chain)
+                if live.hop?.isActive == true || live.exit?.isActive == true {
+                    await tunnelManager.disconnectHopChain(chain)
+                } else {
+                    await tunnelManager.connectHopChain(chain)
+                }
+            }
+        }
     }
 
     private func openSetupSettings() {
@@ -314,11 +288,10 @@ struct MenuBarView: View {
         openSettings()
     }
 
-    private func openDashboard(tunnelID: UUID? = nil, sidebar: SidebarItem? = nil) {
+    private func openDashboard(tunnelID: UUID? = nil) {
         MenuBarDismissalController.performNavigation {
             NSApp.activate(ignoringOtherApps: true)
             openWindow(id: "dashboard")
-            if let sidebar { dashboardNavigation.requestSidebar(sidebar) }
             if let tunnelID {
                 dashboardNavigation.requestTunnel(tunnelID)
             }
@@ -409,6 +382,7 @@ private struct SectionHeader: View {
 }
 
 private struct HopChainMenuRow: View {
+    let chain: HopChain
     let hop: Tunnel?
     let exit: Tunnel?
     let isBusy: Bool
@@ -428,29 +402,33 @@ private struct HopChainMenuRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "arrow.triangle.branch")
-                .foregroundStyle(complete ? Color.green : (isOn ? Color.orange : Color.secondary))
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.branch")
+                    .foregroundStyle(complete ? Color.green : (isOn ? Color.orange : Color.secondary))
                 Text(name).font(.body).lineLimit(1).truncationMode(.middle)
-                Text(status).font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                if isBusy { ProgressView().controlSize(.small) }
+                Toggle(isOn: Binding(get: { isOn }, set: { value in
+                    if value != isOn { action() }
+                })) { Text("Chain connection") }
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                .disabled(isBusy || isShuttingDown || (!isOn && (!canConnect || hop == nil || exit == nil)))
+                .help(isOn ? "Disconnect both hops" : "Connect entry, then exit")
+                .accessibilityLabel("Multi-hop connection for \(name)")
             }
-            Spacer(minLength: 4)
-            if isBusy { ProgressView().controlSize(.small) }
-            Toggle(isOn: Binding(get: { isOn }, set: { value in
-                if value != isOn { action() }
-            })) {
-                Text("Chain connection")
+            HStack(spacing: 4) {
+                Text("Multi-Hop · \(status)")
+                if complete, let started = [hop?.connectedAt, exit?.connectedAt].compactMap({ $0 }).max() {
+                    Text("· \(formatDuration(since: started))")
+                }
             }
-            .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .disabled(isBusy || isShuttingDown || (!isOn && (!canConnect || hop == nil || exit == nil)))
-            .help(isOn ? "Disconnect both hops" : "Connect entry, then exit")
-            .accessibilityLabel("Multi-hop connection for \(name)")
+            .font(.caption).foregroundStyle(.secondary).padding(.leading, 16)
+            if isOn, let member = exit ?? hop {
+                ProtectedReconnectButton(tunnel: member, chain: chain).padding(.leading, 16)
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.vertical, 6)
     }
 }
 
@@ -512,6 +490,7 @@ private struct TunnelMenuRow: View {
                         .truncationMode(.middle)
                         .padding(.leading, 16)
                 }
+                ProtectedReconnectButton(tunnel: tunnel).padding(.leading, 16)
             }
         }
         .padding(.horizontal, 12)
@@ -574,6 +553,8 @@ private struct TunnelMenuRowWithChart: View {
                     .truncationMode(.middle)
                     .padding(.leading, 16)
             }
+
+            ProtectedReconnectButton(tunnel: tunnel).padding(.leading, 16)
 
             if !samples.isEmpty {
                 // RX row

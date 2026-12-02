@@ -250,6 +250,9 @@ struct HopChainView: View {
             if busy {
                 ProgressView().controlSize(.small).frame(width: 90)
             } else {
+                if active, let member = tunnel(chain.exitTunnelID) ?? tunnel(chain.hopTunnelID) {
+                    ProtectedReconnectButton(tunnel: member, chain: chain)
+                }
                 Button(active ? "Disconnect" : "Connect") { toggle(chain) }
                     .buttonStyle(.bordered)
                     .frame(width: 90)

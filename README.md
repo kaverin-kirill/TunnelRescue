@@ -4,6 +4,8 @@ A WireTunnels fork with protected automatic recovery for active WireGuard and Am
 
 Kill Switch stays armed during recovery, Disconnect, Quit, and relaunch. Turn it off explicitly before returning to ordinary Internet access or the official app. Docker works locally and through the VPN; Wi-Fi peers cannot access published services while protection is armed.
 
+Saved multi-hop chains have switches directly in Connected and Disconnected. Reconnect controls in the app and menu bar use the protected restart path. Read [kill-switch behavior and limitations](KILL_SWITCH_BEHAVIOUR.md), including the gaps before the first guard and after reboot.
+
 See [setup and build instructions](TUNNELRESCUE.txt) and [local integration tests](Tests/run_local_firewall_integration.py). Put generated apps in `build.noindex/DerivedData`; install only one copy in `/Applications`.
 
 The original upstream documentation follows.

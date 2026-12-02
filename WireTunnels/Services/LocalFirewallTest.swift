@@ -25,12 +25,12 @@ import Foundation
             return (process.terminationStatus, String(decoding: data, as: UTF8.self))
         } catch { return (-1, "") }
     }
-    func expectInternet(available: Bool, interface: String?) async throws {
+    func expectInternet(available: Bool, interface: String?, attempts: Int = 10) async throws {
         let arguments = ["-q", "--noproxy", "*", "--ipv4", "--resolve", "one.one.one.one:443:1.1.1.1", "--connect-timeout", "1", "--max-time", "2", "--silent", "--fail", "https://one.one.one.one/cdn-cgi/trace"]
         let hostArguments = arguments + (interface.map { ["--interface", "if!" + $0] } ?? [])
         // Healthy checks retry briefly for the new WireGuard handshake. Offline
         // checks are single attempts and must fail from both the host and Docker.
-        for attempt in 0..<(available ? 10 : 1) {
+        for attempt in 0..<(available ? max(1, attempts) : 1) {
             let result = await Task.detached {
                 let host = Self.command("/usr/bin/curl", hostArguments)
                 let docker = Self.command("/usr/local/bin/docker", ["exec", "tunnelrescue-firewall-probe", "curl"] + arguments)
@@ -42,7 +42,7 @@ import Foundation
             let exitIP: (String) -> String? = { $0.split(separator: "\n").first { $0.hasPrefix("ip=") }.map(String.init) }
             let sameExit = !available || (exitIP(result.0.1) != nil && exitIP(result.0.1) == exitIP(result.1.1))
             if hostOK == available && dockerOK == available && localOK && sameExit { return }
-            if !available || attempt == 9 { throw Failure.unexpectedConnectivity("host=\(result.0.0), docker=\(result.1.0), local=\(result.2.1)") }
+            if !available || attempt == max(1, attempts) - 1 { throw Failure.unexpectedConnectivity("host=\(result.0.0), docker=\(result.1.0), local=\(result.2.1)") }
             try await Task.sleep(for: .seconds(1))
         }
     }

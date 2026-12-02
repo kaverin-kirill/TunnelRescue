@@ -7,7 +7,7 @@ with --allow-network-interruption. The finally path restores the connection.
 """
 import argparse,json,os,pathlib,re,signal,socket,subprocess,threading,time
 p=argparse.ArgumentParser();p.add_argument('--tunnel',required=True);p.add_argument('--endpoint-ip',required=True)
-p.add_argument('--directory',type=pathlib.Path,required=True);p.add_argument('--allow-network-interruption',action='store_true',required=True);a=p.parse_args()
+p.add_argument('--manual-only',action='store_true');p.add_argument('--directory',type=pathlib.Path,required=True);p.add_argument('--allow-network-interruption',action='store_true',required=True);a=p.parse_args()
 if not re.fullmatch(r'[A-Za-z0-9_-]+',a.tunnel):raise SystemExit('Unsupported test profile name')
 socket.inet_pton(socket.AF_INET,a.endpoint_ip)
 app=pathlib.Path('/Applications/TunnelRescue.app');directory=a.directory.resolve();directory.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -53,6 +53,8 @@ def wait_for(expected,timeout):
  while time.monotonic()<deadline:
   current=phase();save()
   if current==expected:return
+  if current=='manual_interface_restarted' and 'restart_routes' not in report:
+   report['restart_routes']={'endpoint':run(['/sbin/route','-n','get',a.endpoint_ip]),'public':run(['/sbin/route','-n','get','1.1.1.1'])}
   if current=='failed':raise RuntimeError('Signed app reported failure: '+(directory/'app-result.json').read_text())
   if client.poll() is not None:raise RuntimeError('Diagnostic app exited early: '+str(client.returncode))
   time.sleep(.25)
@@ -79,21 +81,34 @@ try:
  r=run(['/usr/bin/codesign','--verify','--deep','--strict',str(app)])
  if r['exit']:raise RuntimeError('Installed app signature failed verification')
  run(['/usr/bin/pkill','-KILL','-f','^/Applications/TunnelRescue.app/Contents/MacOS/TunnelRescue$'])
- launch('disconnect');wait_for('quit_protected',180);client.wait(timeout=10)
- report['disconnect_app']=json.loads((directory/'app-result.json').read_text());end_client();offline_checks()
- launch('reconnect');wait_for('complete',75)
- report['reconnect_app']=json.loads((directory/'app-result.json').read_text())
+ if a.manual_only:
+  launch('manual');wait_for('manual_reconnect_passed',90)
+  report['disconnect_app']=json.loads((directory/'app-result.json').read_text())
+ else:
+  launch('disconnect');wait_for('quit_protected',180);client.wait(timeout=10)
+  report['disconnect_app']=json.loads((directory/'app-result.json').read_text());end_client();offline_checks()
+  launch('reconnect');wait_for('complete',75)
+  report['reconnect_app']=json.loads((directory/'app-result.json').read_text())
  if report['physical_tcp_connections'] or report['physical_dns_responses']:raise RuntimeError('Physical-network leak detected')
  report['status']='passed'
-except Exception as error:report['status']='failed';report['error']=str(error)
+except Exception as error:
+ report['status']='failed';report['error']=str(error)
+ report['failure_routes']={'endpoint':run(['/sbin/route','-n','get',a.endpoint_ip]),'public':run(['/sbin/route','-n','get','1.1.1.1'])}
 finally:
- # Always run a fresh signed app instance to reconcile protection and restore NE.
- # This uses local IPC and runtime/config files, even when Internet is absent.
+ # Restore only a connection that this test first verified as its own baseline.
+ # A failed preflight must not start a profile the user had left disconnected.
  end_client()
- try:
-  launch('restore');wait_for('restored',75);client.wait(timeout=10)
-  report['restoration']='passed'
- except Exception as error:report['restoration']='failed';report['restoration_error']=str(error)
+ baseline=report.get('disconnect_app')
+ if baseline is None:
+  try:baseline=json.loads((directory/'app-result.json').read_text())
+  except (FileNotFoundError,json.JSONDecodeError):baseline={}
+ verified=any(e.get('phase')=='baseline_verified' for e in baseline.get('events',[]))
+ if verified:
+  try:
+   launch('restore');wait_for('restored',75);client.wait(timeout=10)
+   report['restoration']='passed'
+  except Exception as error:report['restoration']='failed';report['restoration_error']=str(error)
+ else:report['restoration']='not-needed-preflight-failed'
  end_client();run(['/usr/bin/open','-n',str(app)])
  stop.set();thread.join(timeout=3);report['finished']=time.time();save()
 print(json.dumps({k:v for k,v in report.items() if k not in ['disconnect_app','reconnect_app']}),flush=True)

@@ -55,6 +55,7 @@ private struct TestMonitor { var statusMap: [String: LiveStatus] = ["utun40": Li
     var isShuttingDown = false
     var isRestartingActiveTunnelInterfaces = false
     var isPreparingRecoveryEndpoints = false
+    var pollingInProgress = false
     var currentUserIsAdministrator = true
     var connectingTunnels: Set<UUID> = []
     var connectingChains: Set<UUID> = []
@@ -105,6 +106,14 @@ private struct TestMonitor { var statusMap: [String: LiveStatus] = ["utun40": Li
         precondition(good.commandService.guards.last!.first!.interfaceName == "utun80")
         precondition(good.commandService.guards.last!.first!.allowInterface == true)
         precondition(!good.killSwitchArmedTunnelIDs.isEmpty)
+
+        let draining = Fixture(); draining.pollingInProgress = true
+        draining.commandService.onStop = { _ in precondition(!draining.pollingInProgress, "An old polling snapshot must finish before the interface stops") }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            draining.pollingInProgress = false
+        }
+        precondition(await draining.run())
 
         let cancelled = Fixture()
         cancelled.commandService.onStop = { _ in cancelled.valid = false }

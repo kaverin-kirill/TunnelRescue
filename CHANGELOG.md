@@ -2,6 +2,15 @@
 
 This file tracks work in progress toward the next release and keeps the shipped ones as technical/QA reference. It's more detailed than the public release notes in `appcast.xml` — distill the "Public release notes (draft)" section of the unreleased version into `appcast.xml` once a build is actually signed and tagged.
 
+## TunnelRescue 1.5.0 — 2026-12-02
+
+- Show all saved multi-hop chains directly in Connected/Disconnected, including chains disabled for automatic use.
+- Add protected Reconnect controls to menu rows, tunnel lists/details, and chain controls.
+- Reconnect uses the guarded recovery path; failures retain protection and successful reconnects reset the connection time.
+- Recognize manually used chains regardless of automatic-use settings, including during exit protection, Quit, and wake reconciliation.
+- Prevent old route monitors from adopting reused interface names or deleting a replacement tunnel's routes, DNS, and loop guard.
+- Document kill-switch behavior and the first-connection/reboot protection gaps.
+
 ## TunnelRescue 1.4.0 — 2026-12-02
 
 - Added menu bar switches for enabled multi-hop chains, with connected, incomplete, and busy states.

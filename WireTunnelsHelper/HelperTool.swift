@@ -4,7 +4,7 @@ import Foundation
 import Security
 
 private let helperVersionNumber = "1.1.0"
-private let helperProtocolRevisionValue = "tunnelrescue-firewall-v2"
+private let helperProtocolRevisionValue = "tunnelrescue-firewall-v3"
 private let applicationIdentifier = "com.kirill.TunnelRescue"
 private let applicationTeamIdentifier = "4XZR6R6692"
 private let clientCodeRequirement = """

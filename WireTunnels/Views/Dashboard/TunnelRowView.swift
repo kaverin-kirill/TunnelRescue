@@ -127,6 +127,7 @@ struct TunnelRowView: View {
                         .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
+            if tunnel.isActive { ProtectedReconnectButton(tunnel: tunnel) }
             FlowLayout(spacing: 4) {
                 if tunnel.scope == .managed {
                     chip(signedInCount.map { "Shared · \($0) signed in" } ?? "Shared", systemImage: "lock.fill")
@@ -196,8 +197,11 @@ struct TunnelRowView: View {
             .accessibilityElement(children: .combine)
 
             if filter == .active && !compact {
-                Text(tunnel.connectedAt.map { Format.duration(since: $0) } ?? "—")
-                    .font(.callout.monospacedDigit()).frame(width: TunnelColumns.session, alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tunnel.connectedAt.map { Format.duration(since: $0) } ?? "—")
+                        .font(.callout.monospacedDigit())
+                    if tunnel.isActive { ProtectedReconnectButton(tunnel: tunnel) }
+                }.frame(width: TunnelColumns.session, alignment: .leading)
                 Text(tunnel.lastHandshake.map { Format.duration(since: $0) + " ago" } ?? "—")
                     .font(.callout.monospacedDigit()).frame(width: TunnelColumns.session + 14, alignment: .leading)
             }

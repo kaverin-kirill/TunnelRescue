@@ -465,6 +465,7 @@ struct TunnelDetailView: View {
 
     private var headerActions: some View {
         HStack(spacing: 8) {
+                if live.isActive || tunnelManager.canReconnectTunnel(live) { ProtectedReconnectButton(tunnel: live) }
                 if isProcessing { ProgressView().controlSize(.small) }
                 if let onFullDetails {
                     Button("Full details →", action: onFullDetails)
@@ -757,7 +758,7 @@ struct TunnelDetailView: View {
             .toggleStyle(.switch)
             .disabled(!canEditOnDemand)
 
-            Text("Blocks all other network traffic until this tunnel reconnects. Disconnecting it yourself does not trigger a block.")
+            Text("Once armed on a connected tunnel, protection stays active during reconnect, Disconnect, and Quit. Turn Kill Switch off to release it. It is not a boot-time firewall; protection is not active before the first guard is armed or immediately after a Mac reboot.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
