@@ -1,0 +1,55 @@
+--- wg-quick
++++ wg-quick
+@@ -519,11 +519,27 @@
+ 	fi
+ }
+ 
++wait_for_monitor() {
++	local monitor_file="$CONFIG_FILE.monitor" monitor_pid attempt
++	[[ -f $monitor_file ]] || return 0
++	read -r monitor_pid < "$monitor_file"
++	[[ $monitor_pid =~ ^[0-9]+$ ]] || die "Invalid route monitor record"
++	for ((attempt=0; attempt<100; ++attempt)); do
++		[[ -f $monitor_file ]] || return 0
++		if ! kill -0 "$monitor_pid" 2>/dev/null; then
++			rm -f "$monitor_file"
++			return 0
++		fi
++		sleep 0.1
++	done
++	die "Previous route monitor has not finished cleanup; keeping the tunnel stopped"
++}
++
+ monitor_daemon() {
+ 	local monitor_socket="/var/run/wireguard/$REAL_INTERFACE.sock" monitor_socket_id
+ 	monitor_socket_id="$(stat -f '%d:%i' "$monitor_socket")" || return $?
+ 	echo "[+] Backgrounding route monitor" >&2
+-	(trap 'monitor_cleanup; exit 0' INT TERM EXIT
++	(trap 'monitor_cleanup; rm -f "$CONFIG_FILE.monitor"; exit 0' INT TERM EXIT
+ 	exec >/dev/null 2>&1
+ 	exec 19< <(exec route -n monitor)
+ 	local event mpid=$!
+@@ -543,6 +559,7 @@
+ 		fi
+ 	done
+ 	kill $mpid) &
++	printf '%s\n' "$!" > "$CONFIG_FILE.monitor"
+ 	[[ -n $LAUNCHED_BY_LAUNCHD ]] || disown
+ }
+ 
+@@ -652,6 +669,7 @@
+ cmd_up() {
+ 	local i routes
+ 	get_real_interface && die "\`$INTERFACE' already exists as \`$REAL_INTERFACE'"
++	wait_for_monitor
+ 	trap 'status=$?; echo "[+] Restoring DNS after failed startup" >&2; del_dns || echo "[!] Failed to restore DNS during startup cleanup" >&2; del_if; del_routes; exit "$status"' INT TERM EXIT
+ 	add_if
+ 	execute_hooks "${PRE_UP[@]}"
+@@ -689,6 +707,7 @@
+ 	execute_hooks "${PRE_DOWN[@]}"
+ 	[[ $SAVE_CONFIG -eq 0 ]] || save_config
+ 	del_if
++	wait_for_monitor
+ 	[[ ${#DNS[@]} -eq 0 ]] || del_dns
+ 	execute_hooks "${POST_DOWN[@]}"
+ }

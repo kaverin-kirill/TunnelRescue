@@ -4,7 +4,7 @@ import Foundation
 import Security
 
 private let helperVersionNumber = "1.1.0"
-private let helperProtocolRevisionValue = "tunnelrescue-firewall-v3"
+private let helperProtocolRevisionValue = "tunnelrescue-firewall-v5"
 private let applicationIdentifier = "com.kirill.TunnelRescue"
 private let applicationTeamIdentifier = "4XZR6R6692"
 private let clientCodeRequirement = """
@@ -606,7 +606,13 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
         catch { reply(nil, "Unable to encode helper diagnostics") }
     }
 
+    // XPC connections have independent sessions, but routes, DNS, and alias files are
+    // process-wide. Keep the existence check and startup/rollback in one operation.
+    private static let tunnelLifecycleLock = NSRecursiveLock()
+
     func startTunnel(named name: String, reply: @escaping (Bool, String?) -> Void) {
+        Self.tunnelLifecycleLock.lock()
+        defer { Self.tunnelLifecycleLock.unlock() }
         guard let configURL = validatedRuntimeConfig(named: name, allowLegacy: false) else {
             reply(false, "Invalid tunnel configuration name")
             return
@@ -623,6 +629,13 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
             inAll: RuntimeEngine.runtimeDirectories,
             resolveConfig: { self.validatedRuntimeConfig(named: $0, allowLegacy: true) }
         ))?.values.contains(configURL.path) == true
+
+        // A retry can arrive after the previous caller timed out while setup completed.
+        // Its live alias/socket is authoritative; never launch another daemon for it.
+        if alreadyRunning {
+            reply(true, nil)
+            return
+        }
 
         let environment = wireGuardEnvironment(for: engine)
         guard recoverDNS().exitCode == 0 else {
@@ -663,6 +676,8 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
     }
 
     func prepareTunnelRecovery(named name: String, reply: @escaping (Bool, String?) -> Void) {
+        Self.tunnelLifecycleLock.lock()
+        defer { Self.tunnelLifecycleLock.unlock() }
         guard let config = validatedRuntimeConfig(named: name, allowLegacy: false) else {
             reply(false, "Invalid runtime configuration"); return
         }
@@ -700,6 +715,8 @@ private final class HelperSession: NSObject, WireguardHelperProtocol {
     }
 
     func stopTunnel(named name: String, reply: @escaping (Bool, String?) -> Void) {
+        Self.tunnelLifecycleLock.lock()
+        defer { Self.tunnelLifecycleLock.unlock() }
         guard let configURL = validatedRuntimeConfig(named: name, allowLegacy: true) else {
             reply(false, "Invalid or missing tunnel configuration")
             return

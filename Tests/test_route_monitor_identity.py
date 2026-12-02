@@ -44,7 +44,7 @@ wait || true
    script.write_text(fixture)
    route=d/'route';route.write_text('#!/bin/bash\necho RTM_CHANGE\n');route.chmod(0o755)
    import os
-   env=os.environ.copy();env.update({'MODE':mode,'COUNTER':str(counter),'EFFECTS':str(effects),'PATH':str(d)+':/usr/bin:/bin:/sbin'})
+   env=os.environ.copy();env.update({'CONFIG_FILE':str(d/'Test.conf'),'MODE':mode,'COUNTER':str(counter),'EFFECTS':str(effects),'PATH':str(d)+':/usr/bin:/bin:/sbin'})
    subprocess.run(['/bin/bash',str(script)],env=env,capture_output=True,timeout=4,check=True)
    actual=effects.read_text().splitlines() if effects.exists() else []
    if mode=='reused' and actual:

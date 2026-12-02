@@ -53,6 +53,10 @@ def wait_for(expected,timeout):
  while time.monotonic()<deadline:
   current=phase();save()
   if current==expected:return
+  if current=='recovery_check' and 'automatic_restart_routes' not in report:
+   data=json.loads((directory/'app-result.json').read_text())
+   if any(e.get('phase')=='recovery_check' and e.get('message','').startswith('Restarted;') for e in data.get('events',[])):
+    report['automatic_restart_routes']={'endpoint':run(['/sbin/route','-n','get',a.endpoint_ip]),'public':run(['/sbin/route','-n','get','1.1.1.1'])}
   if current=='manual_interface_restarted' and 'restart_routes' not in report:
    report['restart_routes']={'endpoint':run(['/sbin/route','-n','get',a.endpoint_ip]),'public':run(['/sbin/route','-n','get','1.1.1.1'])}
   if current=='failed':raise RuntimeError('Signed app reported failure: '+(directory/'app-result.json').read_text())
